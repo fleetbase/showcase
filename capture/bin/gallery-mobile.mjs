@@ -2,7 +2,7 @@
 // screenshots/bin/gallery-mobile.mjs
 //
 // A review page for a mobile app capture (the Storefront app, or with --app passenger-app the
-// Passenger app): every expected screen in a row, iOS and Android in dark and light side by
+// Passenger app and --app navigator-app the Navigator app): every expected screen in a row, iOS and Android in dark and light side by
 // side, gaps marked, click to enlarge. Open index.html straight from the unzipped artifact; it
 // needs no server.
 //
@@ -19,6 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import sharp from 'sharp';
+import { NAVIGATOR_APP_PLATFORMS, NAVIGATOR_APP_SECTIONS, NAVIGATOR_APP_THEMES } from '../src/navigator-app-screens.mjs';
 import { PASSENGER_APP_PLATFORMS, PASSENGER_APP_SECTIONS, PASSENGER_APP_THEMES } from '../src/passenger-app-screens.mjs';
 import { STOREFRONT_APP_EDITIONS, STOREFRONT_APP_PLATFORMS, STOREFRONT_APP_THEMES } from '../src/storefront-app-screens.mjs';
 
@@ -26,6 +27,7 @@ import { STOREFRONT_APP_EDITIONS, STOREFRONT_APP_PLATFORMS, STOREFRONT_APP_THEME
 const APPS = {
     'storefront-app': { title: 'Storefront App Screenshots', name: 'Storefront app', workflow: 'storefront-app-screenshots.yml', sections: STOREFRONT_APP_EDITIONS, platforms: STOREFRONT_APP_PLATFORMS, themes: STOREFRONT_APP_THEMES },
     'passenger-app': { title: 'Passenger App Screenshots', name: 'Passenger app', workflow: 'passenger-app-screenshots.yml', sections: PASSENGER_APP_SECTIONS, platforms: PASSENGER_APP_PLATFORMS, themes: PASSENGER_APP_THEMES },
+    'navigator-app': { title: 'Navigator App Screenshots', name: 'Navigator app', workflow: 'navigator-app-screenshots.yml', sections: NAVIGATOR_APP_SECTIONS, platforms: NAVIGATOR_APP_PLATFORMS, themes: NAVIGATOR_APP_THEMES },
 };
 
 const { values } = parseArgs({

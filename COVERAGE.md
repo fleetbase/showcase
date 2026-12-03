@@ -115,7 +115,19 @@ instead of the dashboard. `storefront-products-overview` is in the monorepo READ
 
 ## X — outside console capture, or blocked
 
-The stock Storefront app is now captured on iOS and Android by `storefront-app-screenshots.yml` (see README), into `storefront-app/ios/` and `storefront-app/android/`. The `storefront-app/true-vegan/` and `storefront-app/oli-max/` images below are of client builds and stay hand-made; the Navigator app has no pipeline yet.
+The stock Storefront app is now captured on iOS and Android by `storefront-app-screenshots.yml` (see README), into `storefront-app/ios/` and `storefront-app/android/`. The `storefront-app/true-vegan/` and `storefront-app/oli-max/` images below are of client builds and stay hand-made.
+
+The Navigator app (v3) is now captured on iOS and Android by `navigator-app-screenshots.yml` (see README), into `navigator-app/ios/` and `navigator-app/android/`, under the v2 file names where the screen still exists. The `navigator-app/` images below stay where they are until the pages that show them point at a platform folder: `navigator-app-start-route-navigation` and `navigator-app-waypoint-activity-updated` are not captured (the first opens turn-by-turn navigation, the second would complete a waypoint and change the day for the next flow), nor are `navigator-app-organization-switch` (needs a second organization) and `navigator-app-order-screen-docs-and-comments-screen`.
+
+Which pages on fleetbase.io show the Navigator images:
+
+| Page | Images |
+|---|---|
+| `content/docs/apps/navigator-app/overview.mdx` | `account-screen` |
+| `content/docs/fleet-ops/resources/fuel-reports/overview.mdx` | `create-fuel-report-screen` |
+| `content/docs/fleet-ops/resources/issues/overview.mdx` | `create-issue-screen` |
+| `src/app/platform/mobile/mobile-page-content.tsx` | `home-screen`, `orders-screen` |
+| `src/app/platform/navigator/navigator-page-content.tsx` | `order-activity-update` (twice), `order-screen` (twice), `order-change-destination`, `start-route-navigation`, `order-screen-route-details`, `waypoint-activity-updated`, `order-screen-customer-items-details`, `chats-screen`, `chat-conversation-screen` |
 
 | Image | Uses | What it needs |
 |---|---:|---|
