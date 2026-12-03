@@ -187,7 +187,8 @@ run_flow() {
         -e "DISPATCH_CHAT=$(fixture dispatch_chat '')" \
         -e "FUEL_REPORT=$(fixture fuel_report '')" \
         -e "ISSUE=$(fixture issue '')" \
-        -e "INSPECTION_FORM=$(fixture inspection_form '')"); then
+        -e "INSPECTION_FORM=$(fixture inspection_form '')" \
+        -e "INSPECTION_FAILED=$(fixture inspection_failed '')"); then
         # takeScreenshot may write into the output directory: keep the shots, drop the rest.
         find "$debug" -name 'navigator-app-*.png' -exec mv {} "$shots/" \; 2>/dev/null || true
         rm -rf "$debug"

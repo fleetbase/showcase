@@ -53,6 +53,8 @@ try {
         'fuel_report'     => [\Fleetbase\FleetOps\Models\FuelReport::class, 'fuel_today'],
         'issue'           => [\Fleetbase\FleetOps\Models\Issue::class, 'issue_tyre'],
         'inspection_form' => [\Fleetbase\FleetOps\Models\InspectionForm::class, 'inspection_form'],
+        // The failed check from earlier in the week, whose result the vehicle flow opens.
+        'inspection_failed' => [\Fleetbase\FleetOps\Models\InspectionSubmission::class, 'inspection_earlier'],
     ] as $key => [$modelClass, $seedId]) {
         $record = $seeded($modelClass, $seedId);
         if (!$record) {

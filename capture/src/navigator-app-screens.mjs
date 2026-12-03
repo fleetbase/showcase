@@ -58,6 +58,7 @@ export const NAVIGATOR_APP_SECTIONS = [
             ['navigator-app-vehicle-details', 'My vehicle'],
             ['navigator-app-inspections-list', 'Inspections'],
             ['navigator-app-inspection-create', 'Checklist'],
+            ['navigator-app-inspection-details', 'Inspection result'],
         ],
     },
     {
