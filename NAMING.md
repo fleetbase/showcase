@@ -20,7 +20,9 @@ that brings the existing files onto this scheme.
 | `-google` | The Google Maps variant of a live-map screen; Leaflet is unsuffixed |
 | `-light` | The light-theme variant; dark is unsuffixed, matching the published library |
 
-Mobile app screenshots add one folder level for the platform, `storefront-app/ios/` and `storefront-app/android/` (and the same for `passenger-app/`), and otherwise follow the same rule: `storefront-app-product-details.webp`, `storefront-app-store-details-network-light.webp`.
+Mobile app screenshots add one folder level for the platform, `storefront-app/ios/` and `storefront-app/android/` (and the same for `passenger-app/` and `navigator-app/`), and otherwise follow the same rule: `storefront-app-product-details.webp`, `storefront-app-store-details-network-light.webp`.
+
+One exception: the Navigator app keeps the names its v2 screenshots on fleetbase.io already use, `-screen` and all (`navigator-app-order-screen`, `navigator-app-chats-screen`), for the screens v3 still has, so a page moves to the new images by changing the folder alone. Its screens new in v3 follow the rule (`navigator-app-route-list`, `navigator-app-vehicle-details`). `capture/src/navigator-app-screens.mjs` lists both.
 
 ### The view vocabulary
 

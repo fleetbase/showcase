@@ -11,6 +11,7 @@
   <a href="https://github.com/fleetbase/showcase/actions/workflows/screenshots.yml"><img src="https://github.com/fleetbase/showcase/actions/workflows/screenshots.yml/badge.svg" alt="Console Screenshots"></a>
   <a href="https://github.com/fleetbase/showcase/actions/workflows/storefront-app-screenshots.yml"><img src="https://github.com/fleetbase/showcase/actions/workflows/storefront-app-screenshots.yml/badge.svg" alt="Storefront app screenshots"></a>
   <a href="https://github.com/fleetbase/showcase/actions/workflows/passenger-app-screenshots.yml"><img src="https://github.com/fleetbase/showcase/actions/workflows/passenger-app-screenshots.yml/badge.svg" alt="Passenger app screenshots"></a>
+  <a href="https://github.com/fleetbase/showcase/actions/workflows/navigator-app-screenshots.yml"><img src="https://github.com/fleetbase/showcase/actions/workflows/navigator-app-screenshots.yml/badge.svg" alt="Navigator app screenshots"></a>
   <a href="https://github.com/fleetbase/fleetbase/releases"><img src="https://img.shields.io/github/v/release/fleetbase/fleetbase?label=fleetbase" alt="Latest Fleetbase release"></a>
   <a href="https://discord.gg/V7RVWRQ2Wm"><img src="https://img.shields.io/discord/699834923032248430?logo=discord&label=Discord" alt="Discord"></a>
 </p>
@@ -107,6 +108,7 @@ inside, 6 of 8 files were byte-identical across two runs; with this order, 8 of 
 | [Console Screenshots](.github/workflows/screenshots.yml) | Captures the console areas you choose (`iam`, `fleet-ops`, `admin`, `general`, `developers`, `ledger`, `extensions`, `storefront`) and uploads them as an artifact. | Fleetbase release (`repository_dispatch: fleetbase-release`) or by hand |
 | [Storefront app screenshots](.github/workflows/storefront-app-screenshots.yml) | Captures the Storefront app on iOS and Android, per edition, in dark and light, and uploads a review gallery. | Storefront app release (`repository_dispatch: storefront-app-release`) or by hand |
 | [Passenger app screenshots](.github/workflows/passenger-app-screenshots.yml) | Captures the Passenger app on iOS and Android through a whole trip, in dark and light, and uploads a review gallery. | By hand (`repository_dispatch: passenger-app-release` once passenger-app sends it) |
+| [Navigator app screenshots](.github/workflows/navigator-app-screenshots.yml) | Captures the Navigator driver app (v3) on iOS and Android through a seeded driver's day, in dark and light, and uploads a review gallery. | By hand (`repository_dispatch: navigator-app-release` once navigator-app sends it) |
 
 Each run also uploads a review gallery (`console-gallery`, `storefront-app-gallery`), and
 [Publish gallery](.github/workflows/publish-gallery.yml) puts the newest of each from main on
@@ -164,7 +166,7 @@ table with no data. The manifests' `TABLE_ROW` excludes it. That is the differen
 | `docker-compose.yml` | The stack. Every image is pinned to `${RELEASE_TAG}`; nothing is built. |
 | `docker/caddy/Caddyfile` | The single-origin proxy and its ordered path map. |
 | `scripts/` | `up` → `provision` → `seed` → `capture`, plus `assert-routes` and `freeze-timestamps`. |
-| `scripts/mobile/` | The mobile app captures: tunnel, fixtures, app `.env`, build and Maestro run, for Storefront and (`passenger-*`) Passenger, whose driver actor is `passenger-driver.py`. |
+| `scripts/mobile/` | The mobile app captures: tunnel, fixtures, app `.env`, build and Maestro run, for Storefront, (`passenger-*`) Passenger, whose driver actor is `passenger-driver.py`, and (`navigator-*`) Navigator. |
 | `seeders/` | The demo data, bind-mounted into the API container as `Database\Seeders\Showcase\`. |
 | `capture/` | The Playwright capture package, its manifests (one per console area), the compare and the galleries. |
 | [`COVERAGE.md`](COVERAGE.md) | Which fleetbase.io screenshots are generated here, and which are not yet. |
@@ -235,6 +237,28 @@ Locally, with a simulator booted and the stack seeded with those three areas. On
 
 ```bash
 SIMULATOR_ID=booted PASSENGER_VERIFICATION_CODE=<the code the stack was started with> ./scripts/mobile/passenger-capture.sh ios ../passenger-app http://localhost
+```
+
+## Navigator app screenshots (iOS and Android)
+
+`.github/workflows/navigator-app-screenshots.yml` captures the [Navigator app](https://github.com/fleetbase/navigator-app), the Fleet-Ops driver app, v3 (`NAVIGATOR_V3=true`), on the same devices as the Storefront and Passenger apps, and proposes the changed images under `public/images/screenshots/navigator-app/{ios,android}/` on fleetbase.io when `open_pr` is set. It is run by hand for now (`app_ref`, `release_tag`, `platforms`, `themes`, `open_pr`).
+
+- **The flows live in the app**, in `navigator-app/.maestro/screenshots`, six of them in order: sign-in and home; jobs (orders, today's route, the order, its activity, change destination, the next step and its signature, offers); chats; me and the vehicle (profile, my vehicle, inspections, the checklist, a failed check's result); fuel reports and issues (the lists, one of each, a new one of each); earnings and settings.
+- **Nothing the flows do reaches the server.** The next step is taken only as far as the signature it asks for, which is closed unsigned, and the new fuel report, issue and inspection are not sent, so the light run sees the same day as the dark run and no actor is needed between flows.
+- **The data:** `./scripts/seed.sh organization`, `developers` (the API key) and `navigator` (seeders/Navigator), and nothing else. Navigator is not part of `all`: an online driver and his orders would change the console's Fleet-Ops screens. It seeds the driver Hafiz Rahman (`hafiz.rahman@demo.fleetbase.io`), online since 07:45 near Kallang in a Toyota HiAce, on a pay plan that shows pay; today's orders on real Singapore places, two done, one on the way with its current waypoint and a signature to collect, two this afternoon, one tomorrow, and three from earlier days with their pay; an unassigned job nearby offered to him; a chat with dispatch (with a photo) and one about the order; fuel reports, issues, and a published pre-trip inspection with a passed and a failed check. Times are clock times on the run's own date in Singapore, because the app's day is the phone's: a run that crosses midnight in Singapore sees "today" change under it.
+- **Signing in:** email and password. The phone screen is captured, then its password option, because a texted code needs an SMS the stack can't send. Each run generates a password and `scripts/mobile/navigator-fixtures.sh` sets it on the seeded driver (`NAVIGATOR_DRIVER_PASSWORD`).
+- **What the app is built with:** `scripts/mobile/navigator-fixtures.sh` reads the API key (the Developers area's "Production Backend"), the driver and the public ids the flows open from the database (`scripts/navigator-fixtures.php`), and `scripts/mobile/navigator-app-env.sh` writes `.env.showcase` in the app, which the build reads through `ENVFILE` (the app's own `.env` is left alone): `NAVIGATOR_V3=true`, `FLEETBASE_HOST` (the tunnel), `FLEETBASE_KEY`, and when set `GOOGLE_MAPS_API_KEY` (the `NAVIGATOR_APP_GOOGLE_MAPS_API_KEY` secret, or Storefront's) and `TRANSISTORSOFT_LICENSE_KEY_ANDROID` (`NAVIGATOR_TRANSISTORSOFT_LICENSE_KEY_ANDROID`). Android is a release build signed with the repository's debug keystore.
+- **Review:** every run uploads `navigator-app-gallery` (`capture/bin/gallery-mobile.mjs --app navigator-app`, screen list in `capture/src/navigator-app-screens.mjs`). It is not published to GitHub Pages yet.
+- **Output:** `capture/out/navigator-app/<platform>/*.png`, encoded to lossless WebP by `capture/bin/encode-mobile.mjs`. Screens the v2 images on fleetbase.io already show keep their names (see [NAMING.md](NAMING.md) and [COVERAGE.md](COVERAGE.md) for the pages that use them); the v2 images directly under `navigator-app/` are not replaced, so those pages keep showing them until they point at a platform folder.
+
+Locally, with a simulator booted and the stack seeded with those three areas:
+
+```bash
+NAVIGATOR_DRIVER_PASSWORD=<a password for this run> ./scripts/mobile/navigator-fixtures.sh
+```
+
+```bash
+SIMULATOR_ID=booted NAVIGATOR_DRIVER_PASSWORD=<the same password> ./scripts/mobile/navigator-capture.sh ios ../navigator-app http://localhost
 ```
 
 ## Google Maps variants
