@@ -54,7 +54,9 @@ mkdir -p "$OUT"
 : >"$FAILURES"
 : >"${OUT}/skipped.txt"
 
-fixture() { python3 -c "import json; f=json.load(open('.navigator-fixtures.json')); v=f.get('$1'); print((v or {}).get('$2', '') if '$2' else v)"; }
+# Absolute: fixture() runs inside the (cd "$shots" && maestro ...) subshell below.
+FIXTURES="$PWD/.navigator-fixtures.json"
+fixture() { python3 -c "import json; f=json.load(open('$FIXTURES')); v=f.get('$1'); print((v or {}).get('$2', '') if '$2' else v)"; }
 LAT="$(fixture driver latitude)"
 LNG="$(fixture driver longitude)"
 
