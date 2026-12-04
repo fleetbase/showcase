@@ -196,7 +196,10 @@ jobs:
           set -euo pipefail
           sudo apt-get install -y -qq osmium-tool >/dev/null
           mkdir -p osrm-data
-          curl -fsSL --retry 5 -o osrm-data/region.osm.pbf https://download.geofabrik.de/asia/malaysia-singapore-brunei-latest.osm.pbf
+          # Geofabrik first, then the openstreetmap.fr mirror; --retry-all-errors also retries failed connections.
+          fetch() { curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o osrm-data/region.osm.pbf "$1"; }
+          fetch https://download.geofabrik.de/asia/malaysia-singapore-brunei-latest.osm.pbf \
+            || fetch https://download.openstreetmap.fr/extracts/asia/singapore-latest.osm.pbf
           osmium extract --overwrite -b 103.59,1.15,104.10,1.48 osrm-data/region.osm.pbf -o osrm-data/singapore.osm.pbf
           rm osrm-data/region.osm.pbf
           osrm() { docker run --rm -v "$PWD/osrm-data:/data" ghcr.io/project-osrm/osrm-backend:v5.27.1 "$@"; }
