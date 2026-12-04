@@ -131,6 +131,10 @@ build_and_install() {
             if [[ "$PHASE" != build ]]; then
                 adb uninstall "$APP_ID" >/dev/null 2>&1 || true
                 adb install -r "$BUILDS/navigator.apk" || return 1
+                # What a driver does when the app asks: let it run in the background. Otherwise
+                # Home leads with "The phone pauses the app to save battery" (a real check, true
+                # of a fresh emulator), over the screenshots.
+                adb shell dumpsys deviceidle whitelist +"$APP_ID" >/dev/null || true
             fi
             ;;
     esac
