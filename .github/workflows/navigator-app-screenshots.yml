@@ -404,6 +404,22 @@ jobs:
           echo "url=$URL" >> "$GITHUB_OUTPUT"
           echo "password=$PASSWORD" >> "$GITHUB_OUTPUT"
 
+      # The app's NDK isn't on the runner image, and Gradle's own download of it can come back
+      # corrupt ("Archive is not a ZIP archive") with no retry. Install it first, up to three times.
+      - name: Install the NDK
+        working-directory: app
+        run: |
+          set -euo pipefail
+          NDK="$(sed -n 's/.*ndkVersion *= *"\([^"]*\)".*/\1/p' android/build.gradle | head -1)"
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' | sort -V | tail -1)"
+          for attempt in 1 2 3; do
+            if printf 'y\n%.0s' {1..10} | "$SDKMANAGER" --install "ndk;$NDK" >/dev/null && [ -f "$ANDROID_HOME/ndk/$NDK/source.properties" ]; then
+              echo "NDK $NDK installed"; exit 0
+            fi
+            echo "NDK $NDK install failed (attempt $attempt)"; rm -rf "$ANDROID_HOME/ndk/$NDK"; sleep 15
+          done
+          exit 1
+
       # Before the emulator boots: Gradle's native compile next to a running emulator starves the
       # runner (see the Storefront workflow).
       - name: Build the APK
