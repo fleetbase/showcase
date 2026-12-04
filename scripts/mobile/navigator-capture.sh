@@ -166,18 +166,31 @@ if [[ "$PLATFORM" == android ]]; then
     trap 'kill "$WATCHER" 2>/dev/null || true' EXIT
 fi
 
-run_flow() {
-    local flow="$1" theme="$2" suffix="$3" shots="$4"
-    local debug="${OUT}/debug/${theme}/${flow}"
-    mkdir -p "$debug"
-    # The emulator's own GPS at the driver as well as Maestro's setLocation, as for Passenger:
-    # the issue form needs a position fix, and the offer is listed by distance from it.
-    if [[ "$PLATFORM" == android ]]; then
-        adb emu geo fix "$LNG" "$LAT" >/dev/null 2>&1 || true
-    fi
-    # Where takeScreenshot writes has moved between Maestro versions, so run in SHOTS with SHOTS
-    # as the output directory and collect by name from anywhere it may have landed.
-    if (cd "$shots" && maestro test --test-output-dir "$debug" "$APP_DIR/.maestro/screenshots/${flow}.yaml" \
+# Maestro's iOS driver can die mid-flow ("Request for viewHierarchy failed, code: 500") and leave
+# the maestro process alive and waiting forever, so a flow gets FLOW_TIMEOUT seconds; then it and
+# everything it started are killed and the flow counts as failed, which the theme's retry handles.
+FLOW_TIMEOUT="${FLOW_TIMEOUT:-900}"
+kill_tree() {
+    local child
+    for child in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$child"; done
+    kill -TERM "$1" 2>/dev/null || true
+}
+with_timeout() {
+    local seconds="$1"; shift
+    "$@" &
+    local pid=$!
+    ( sleep "$seconds"; echo "::warning::killed after ${seconds}s: Maestro stopped responding" >&2; kill_tree "$pid"; sleep 10; kill -KILL "$pid" 2>/dev/null ) &
+    local watchdog=$!
+    local status=0
+    wait "$pid" || status=$?
+    kill_tree "$watchdog"
+    wait "$watchdog" 2>/dev/null || true
+    return "$status"
+}
+
+maestro_flow() {
+    local flow="$1" suffix="$2" shots="$3" debug="$4"
+    (cd "$shots" && maestro test --test-output-dir "$debug" "$APP_DIR/.maestro/screenshots/${flow}.yaml" \
         -e "APP_ID=${APP_ID}" \
         -e "SHOT_SUFFIX=${suffix}" \
         -e "LATITUDE=${LAT}" \
@@ -190,7 +203,21 @@ run_flow() {
         -e "FUEL_REPORT=$(fixture fuel_report '')" \
         -e "ISSUE=$(fixture issue '')" \
         -e "INSPECTION_FORM=$(fixture inspection_form '')" \
-        -e "INSPECTION_FAILED=$(fixture inspection_failed '')"); then
+        -e "INSPECTION_FAILED=$(fixture inspection_failed '')")
+}
+
+run_flow() {
+    local flow="$1" theme="$2" suffix="$3" shots="$4"
+    local debug="${OUT}/debug/${theme}/${flow}"
+    mkdir -p "$debug"
+    # The emulator's own GPS at the driver as well as Maestro's setLocation, as for Passenger:
+    # the issue form needs a position fix, and the offer is listed by distance from it.
+    if [[ "$PLATFORM" == android ]]; then
+        adb emu geo fix "$LNG" "$LAT" >/dev/null 2>&1 || true
+    fi
+    # Where takeScreenshot writes has moved between Maestro versions, so run in SHOTS with SHOTS
+    # as the output directory and collect by name from anywhere it may have landed.
+    if with_timeout "$FLOW_TIMEOUT" maestro_flow "$flow" "$suffix" "$shots" "$debug"; then
         # takeScreenshot may write into the output directory: keep the shots, drop the rest.
         find "$debug" -name 'navigator-app-*.png' -exec mv {} "$shots/" \; 2>/dev/null || true
         rm -rf "$debug"
