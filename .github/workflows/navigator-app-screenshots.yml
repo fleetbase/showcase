@@ -778,6 +778,20 @@ jobs:
           pattern: navigator-app-*
           path: capture/out/raw
 
+      # iOS comes as one artifact per theme, as in the gallery: without this, no iOS screenshot
+      # reaches fleetbase.io.
+      - name: Merge the iOS themes
+        run: |
+          set -euo pipefail
+          raw=capture/out/raw
+          mkdir -p "$raw/navigator-app-ios"
+          for dir in "$raw"/navigator-app-ios-*; do
+            [[ -d "$dir" ]] || continue
+            if [[ -f "$dir/failures.txt" ]]; then cat "$dir/failures.txt" >> "$raw/navigator-app-ios/failures.txt"; fi
+            find "$dir" -maxdepth 1 -name '*.png' -exec cp {} "$raw/navigator-app-ios/" \;
+          done
+          echo "iOS: $(find "$raw/navigator-app-ios" -maxdepth 1 -name '*.png' | wc -l | tr -d ' ') screenshots"
+
       - name: Checkout fleetbase.io
         uses: actions/checkout@v4
         with:
