@@ -551,6 +551,7 @@ jobs:
         env:
           CAPTURE_PHASE: build
           GOOGLE_MAPS_API_KEY: ${{ secrets.NAVIGATOR_APP_GOOGLE_MAPS_API_KEY || secrets.STOREFRONT_APP_GOOGLE_MAPS_API_KEY }}
+          TRANSISTORSOFT_LICENSE_KEY_IOS: ${{ secrets.NAVIGATOR_TRANSISTORSOFT_LICENSE_KEY_IOS }}
         run: ./scripts/mobile/navigator-capture.sh ios app "${{ steps.stack.outputs.url }}"
 
       - name: Wait for the simulator
