@@ -215,6 +215,7 @@ maestro_flow() {
         -e "INSPECTION_FORM=$(fixture inspection_form '')" \
         -e "INSPECTION_FAILED=$(fixture inspection_failed '')" \
         -e "OFFER_DRIVER_EMAIL=$(fixture offer_driver_email '')" \
+        -e "OFFER_DRIVER_ID=$(fixture offer_driver id '')" \
         -e "INCOMING_PICKUP=$(fixture incoming_pickup '')" \
         -e "INCOMING_DROPOFF=$(fixture incoming_dropoff '')" \
         -e "API_URL=${URL}" \

@@ -85,6 +85,7 @@ try {
         ],
         'offer_driver_email' => $offerUser->email,
         'offer_driver'       => [
+            'id'        => $offerDriver->public_id,
             'latitude'  => round((float) $offerDriver->location?->getLat(), 6),
             'longitude' => round((float) $offerDriver->location?->getLng(), 6),
         ],
