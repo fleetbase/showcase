@@ -160,7 +160,9 @@ jobs:
 
       - name: Open the tunnel
         id: tunnel
-        run: echo "url=$(./scripts/mobile/tunnel.sh)" >> "$GITHUB_OUTPUT"
+        run: |
+          URL="$(./scripts/mobile/tunnel.sh)"
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
 
       # A fresh password for the seeded driver per run, set by navigator-fixtures.sh. It opens
       # only this stack, which is gone when the run ends.

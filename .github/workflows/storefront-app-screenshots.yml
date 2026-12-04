@@ -177,7 +177,9 @@ jobs:
       # Before the stack: its URL becomes APP_URL, which storage (image) URLs are built from.
       - name: Open the tunnel
         id: tunnel
-        run: echo "url=$(./scripts/mobile/tunnel.sh)" >> "$GITHUB_OUTPUT"
+        run: |
+          URL="$(./scripts/mobile/tunnel.sh)"
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
 
       # A fresh sign-in code per run. The server accepts it only for REVIEW_PHONE, and the
       # stack it unlocks is gone when the run ends.
