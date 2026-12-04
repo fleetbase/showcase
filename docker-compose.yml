@@ -54,9 +54,11 @@ x-api-env: &api-env
   # needs to tell that an extension's prebuilt console files will load. Without it every
   # extension reads "needs the console to be rebuilt" and no Get button is shown.
   REGISTRY_HOST_MODULES_PATH: http://console:4200/host-modules.json
-  # Every extension counts as already in the image: an install only writes the install record,
-  # inside the request. Nothing is downloaded, and no installer worker is needed.
-  REGISTRY_PREINSTALLED_EXTENSIONS: "true"
+  # REGISTRY_PREINSTALLED_EXTENSIONS is deliberately not set, as in the stock docker-compose.yml.
+  # From registry-bridge 0.3.2 it means "this image ships its extensions": one the image does
+  # not carry is then "Not available", and nothing in catalog.json is in the image, so every
+  # Get, Buy and "Can't install yet" on the Extensions screens became "Not available". No
+  # capture installs anything, so nothing here needs an install to be only a record.
   OSRM_HOST: https://router.project-osrm.org
   # Order ETAs: by default Fleet-Ops tries Google Routes (no key here), then the public OSRM
   # demo server, then its own calculation, and badges anything not from the first as

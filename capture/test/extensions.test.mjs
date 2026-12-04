@@ -4,7 +4,7 @@
 // what capture/manifests/extensions.mjs expects to find on screen.
 
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -188,4 +188,14 @@ test('the catalogue holds what each 0.3.0 screen is captured for', () => {
     assert.equal(bySlug(slugOf('extension-blocked')).summary.compat.api, '>=3.0.0');
     const whatsNew = catalog.installed.find((item) => item.extension.summary.slug === slugOf('extension-whats-new'));
     assert.ok(whatsNew?.updateAvailable && whatsNew.extension.releases.length > 1, "the What's new page needs an installed extension with an update and older versions");
+});
+
+test('the stack does not claim to ship its extensions', () => {
+    // From registry-bridge 0.3.2, REGISTRY_PREINSTALLED_EXTENSIONS means the image carries every
+    // extension it may offer, and one it does not carry reads "Not available". Nothing in
+    // catalog.json is in the image, so with it set Discover has no Get or Buy button and the
+    // install, paid and blocked pages all show the same disabled button (the v0.9.1 and v0.9.2 runs).
+    const compose = readFileSync(path.join(root, 'docker-compose.yml'), 'utf8');
+    const set = compose.split('\n').filter((line) => /^\s*REGISTRY_PREINSTALLED_EXTENSIONS\s*:/.test(line));
+    assert.deepEqual(set, [], 'docker-compose.yml sets REGISTRY_PREINSTALLED_EXTENSIONS');
 });
