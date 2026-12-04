@@ -39,10 +39,19 @@ try {
         throw new \RuntimeException('seeded driver not found; run seed.sh navigator');
     }
 
+    // The second driver, for the incoming offer only (see NavigatorSeeder::seedOfferDriver).
+    $offerDriver = $seeded(\Fleetbase\FleetOps\Models\Driver::class, 'offer_driver');
+    $offerUser   = $offerDriver ? \Fleetbase\Models\User::where('uuid', $offerDriver->user_uuid)->first() : null;
+    if (!$offerDriver || !$offerUser?->email) {
+        throw new \RuntimeException('seeded offer driver not found; run seed.sh navigator');
+    }
+
     $password = getenv('NAVIGATOR_DRIVER_PASSWORD');
     if ($password) {
-        $user->password = $password;
-        $user->save();
+        foreach ([$user, $offerUser] as $account) {
+            $account->password = $password;
+            $account->save();
+        }
     }
 
     $ids = [];
@@ -55,6 +64,9 @@ try {
         'inspection_form' => [\Fleetbase\FleetOps\Models\InspectionForm::class, 'inspection_form'],
         // The failed check from earlier in the week, whose result the vehicle flow opens.
         'inspection_failed' => [\Fleetbase\FleetOps\Models\InspectionSubmission::class, 'inspection_earlier'],
+        // Where the incoming offer's job is picked up and dropped off.
+        'incoming_pickup'  => [\Fleetbase\FleetOps\Models\Place::class, 'place_jem'],
+        'incoming_dropoff' => [\Fleetbase\FleetOps\Models\Place::class, 'place_jurongpoint'],
     ] as $key => [$modelClass, $seedId]) {
         $record = $seeded($modelClass, $seedId);
         if (!$record) {
@@ -70,6 +82,11 @@ try {
         'driver'          => [
             'latitude'  => round((float) $driver->location?->getLat(), 6),
             'longitude' => round((float) $driver->location?->getLng(), 6),
+        ],
+        'offer_driver_email' => $offerUser->email,
+        'offer_driver'       => [
+            'latitude'  => round((float) $offerDriver->location?->getLat(), 6),
+            'longitude' => round((float) $offerDriver->location?->getLng(), 6),
         ],
     ], $ids)) . PHP_EOL;
 } catch (\Throwable $e) {

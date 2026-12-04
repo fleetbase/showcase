@@ -82,6 +82,18 @@ class NavigatorSeeder extends Seeder
     /** Where the driver is: Nicoll Highway, between the second and third drops. The capture puts the device here. */
     public const DRIVER_LOCATION = [1.29902, 103.86512];
 
+    /**
+     * The second driver, only for the incoming offer: the capture signs in as her last and asks
+     * the API for a new ad-hoc job near her, which the app raises over Home. She is in Jurong
+     * East, 14 km from Hafiz, outside the 6 km an ad-hoc job is offered within, so nothing
+     * offered to her ever reaches his screens (and his offer never reaches hers).
+     */
+    public const OFFER_DRIVER_EMAIL = 'mei.ling.tan@demo.fleetbase.io';
+
+    public const OFFER_DRIVER_PHONE = '+6581000402';
+
+    public const OFFER_DRIVER_LOCATION = [1.33315, 103.74220];
+
     public const TIMEZONE = 'Asia/Singapore';
 
     public function run(): void
@@ -99,6 +111,7 @@ class NavigatorSeeder extends Seeder
             $dispatcher = $this->seedDispatcher($company);
             $plan       = $this->seedPayPlan($company);
             [$driver, $user, $vehicle] = $this->seedDriver($company, $plan);
+            $offerDriver = $this->seedOfferDriver($company);
             $config = FleetOps::createTransportConfig($company);
 
             $orders = [];
@@ -123,6 +136,7 @@ class NavigatorSeeder extends Seeder
                 'navigator-fuel-report'     => $reports['today']->public_id,
                 'navigator-issue'           => $issues['tyre']->public_id,
                 'navigator-inspection-form' => $form->public_id,
+                'navigator-offer-driver'    => $offerDriver->public_id,
             ]);
         } catch (\Throwable $e) {
             echo PHP_EOL . 'SHOWCASE_ERROR=' . $e->getMessage() . PHP_EOL;
@@ -243,6 +257,9 @@ class NavigatorSeeder extends Seeder
             'tiongbahru' => ['Tiong Bahru Plaza', '302 Tiong Bahru Road', 1.28651, 103.82699],
             'changi'     => ['Changi Business Park', '2 Changi Business Park Avenue 1', 1.33431, 103.96253],
             'millenia'   => ['Millenia Walk', '9 Raffles Boulevard', 1.29178, 103.86031],
+            // The incoming offer's job (made by the capture through the API), near Mei Ling.
+            'jem'         => ['JEM', '50 Jurong Gateway Road', 1.33337, 103.74336],
+            'jurongpoint' => ['Jurong Point', '1 Jurong West Central 2', 1.33970, 103.70660],
             'gardens'    => ['Gardens by the Bay', '18 Marina Gardens Drive', 1.28160, 103.86363],
         ];
     }
@@ -413,6 +430,45 @@ class NavigatorSeeder extends Seeder
         ]);
 
         return [$driver, $user, $vehicle];
+    }
+
+    /** Mei Ling: online in Jurong East with nothing assigned, waiting for the incoming offer. */
+    protected function seedOfferDriver(Company $company): Driver
+    {
+        [$lat, $lng] = static::OFFER_DRIVER_LOCATION;
+
+        $user = $this->createRecord(User::class, [
+            '_key'              => $this->fixtureKey('offer_driver_user'),
+            'company_uuid'      => $company->uuid,
+            'name'              => 'Mei Ling Tan',
+            'email'             => static::OFFER_DRIVER_EMAIL,
+            'phone'             => static::OFFER_DRIVER_PHONE,
+            'password'          => Str::random(40),
+            'type'              => 'driver',
+            'status'            => 'active',
+            'timezone'          => static::TIMEZONE,
+            'country'           => 'SG',
+            'email_verified_at' => $this->timestamp(-24 * 90),
+            'phone_verified_at' => $this->timestamp(-24 * 90),
+            'meta'              => $this->meta('offer_driver_user'),
+        ]);
+
+        return $this->createRecord(Driver::class, [
+            '_key'                   => $this->fixtureKey('offer_driver'),
+            'company_uuid'           => $company->uuid,
+            'user_uuid'              => $user->uuid,
+            'drivers_license_number' => 'S8100402J',
+            'location'               => $this->point($lat, $lng),
+            'country'                => 'SG',
+            'currency'               => 'SGD',
+            'city'                   => 'Singapore',
+            'online'                 => true,
+            'online_since'           => $this->at(0, '08:30'),
+            // Ad-hoc jobs are offered to drivers who are online and `available` (DriverMatching).
+            'status'                 => 'available',
+            'current_status'         => 'available',
+            'meta'                   => $this->meta('offer_driver'),
+        ]);
     }
 
     // ── Orders ──────────────────────────────────────────────────────────────────────────

@@ -180,10 +180,38 @@ jobs:
           echo "::add-mask::$PASSWORD"
           echo "value=$PASSWORD" >> "$GITHUB_OUTPUT"
 
+      # Road routing for the app's maps: an OSRM map of Singapore (cut from Geofabrik's
+      # Malaysia, Singapore and Brunei extract), built once and cached. Without a road engine
+      # Fleet-Ops draws every route as a straight dashed line.
+      - name: Restore the road map
+        id: osrm-cache
+        uses: actions/cache@v4
+        with:
+          path: osrm-data
+          key: osrm-singapore-mld-v5.27.1-1
+
+      - name: Build the road map
+        if: steps.osrm-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq osmium-tool >/dev/null
+          mkdir -p osrm-data
+          curl -fsSL --retry 5 -o osrm-data/region.osm.pbf https://download.geofabrik.de/asia/malaysia-singapore-brunei-latest.osm.pbf
+          osmium extract --overwrite -b 103.59,1.15,104.10,1.48 osrm-data/region.osm.pbf -o osrm-data/singapore.osm.pbf
+          rm osrm-data/region.osm.pbf
+          osrm() { docker run --rm -v "$PWD/osrm-data:/data" ghcr.io/project-osrm/osrm-backend:v5.27.1 "$@"; }
+          osrm osrm-extract -p /opt/car.lua /data/singapore.osm.pbf
+          osrm osrm-partition /data/singapore.osrm
+          osrm osrm-customize /data/singapore.osrm
+          rm osrm-data/singapore.osm.pbf
+          du -sh osrm-data
+
       - name: Start the stack
         env:
           RELEASE_TAG: ${{ needs.config.outputs.tag }}
           APP_URL: ${{ steps.tunnel.outputs.url }}
+          COMPOSE_PROFILES: routing
+          OSRM_HOST: http://osrm:5000
           # Optional. With a key the API can geocode and route; the seeded places carry their
           # own coordinates, so the flows don't depend on it.
           GOOGLE_MAPS_API_KEY: ${{ secrets.NAVIGATOR_APP_GOOGLE_MAPS_API_KEY || secrets.STOREFRONT_APP_GOOGLE_MAPS_API_KEY }}
@@ -191,6 +219,19 @@ jobs:
 
       - name: Provision
         run: ./scripts/provision.sh
+
+      # Fail here, not in the screenshots: the API must reach the road engine (Suntec City to
+      # Raffles City).
+      - name: Check the road engine
+        run: |
+          set -euo pipefail
+          for _ in $(seq 30); do
+            if docker compose exec -T application php -r 'echo @file_get_contents("http://osrm:5000/route/v1/driving/103.8572,1.2950;103.8526,1.2934?overview=false");' | grep -q '"code":"Ok"'; then
+              echo "Road engine answering"; exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::OSRM did not answer from the API container"; docker compose logs --no-color --tail=50 osrm; exit 1
 
       # Only what the app needs: the organization, the API key (Developers) and the Navigator
       # area. The other areas' drivers and orders would only crowd the driver's offers.

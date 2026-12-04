@@ -9,3 +9,4 @@ capture/.cache/
 # The Passenger capture: fixtures read from the stack, and the trip the driver actor is on.
 .passenger-fixtures.json
 .passenger-ride.json
+osrm-data/
