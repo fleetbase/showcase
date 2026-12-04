@@ -360,7 +360,7 @@ jobs:
           GOOGLE_MAPS_API_KEY: ${{ secrets.NAVIGATOR_APP_GOOGLE_MAPS_API_KEY || secrets.STOREFRONT_APP_GOOGLE_MAPS_API_KEY }}
           # Optional. Without a licence the background location SDK runs in its evaluation mode
           # on a release build; the flows don't depend on tracking.
-          TRANSISTORSOFT_LICENSE_KEY_ANDROID: ${{ secrets.NAVIGATOR_TRANSISTORSOFT_LICENSE_KEY_ANDROID }}
+          TRANSISTORSOFT_LICENSE_KEY_ANDROID: ${{ secrets.NAVIGATOR_TRANSISTORSOFT_LICENSE_KEY_ANDROID || secrets.TRANSISTORSOFT_LICENSE_KEY_ANDROID }}
         run: ./scripts/mobile/navigator-capture.sh android app "${{ steps.stack.outputs.url }}"
 
       - name: Stop the build daemons
