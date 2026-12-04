@@ -69,6 +69,7 @@ jobs:
       ios: ${{ steps.cfg.outputs.ios }}
       android: ${{ steps.cfg.outputs.android }}
       themes: ${{ steps.cfg.outputs.themes }}
+      ios_themes: ${{ steps.cfg.outputs.ios_themes }}
       markers: ${{ steps.cfg.outputs.markers }}
       open_pr: ${{ steps.cfg.outputs.open_pr }}
     steps:
@@ -117,10 +118,14 @@ jobs:
           fi
 
           # The capture jobs' done markers the stack waits for.
+          # iOS captures each theme in its own job (half the wait), so it has one marker per theme.
           MARKERS=""
-          for platform in ios android; do
-            [[ " $PLATFORMS " == *" $platform "* ]] && MARKERS="$MARKERS navigator-done-$platform"
-          done
+          [[ " $PLATFORMS " == *" android "* ]] && MARKERS="$MARKERS navigator-done-android"
+          if [[ " $PLATFORMS " == *" ios "* ]]; then
+            for theme in $THEMES; do MARKERS="$MARKERS navigator-done-ios-$theme"; done
+          fi
+          # shellcheck disable=SC2086 # one argument per theme
+          IOS_THEMES="$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1:]))' $THEMES)"
 
           {
             echo "app_ref=$APP_REF"
@@ -128,6 +133,7 @@ jobs:
             echo "ios=$([[ " $PLATFORMS " == *" ios "* ]] && echo true || echo false)"
             echo "android=$([[ " $PLATFORMS " == *" android "* ]] && echo true || echo false)"
             echo "themes=$THEMES"
+            echo "ios_themes=$IOS_THEMES"
             echo "markers=${MARKERS# }"
             echo "open_pr=$OPEN_PR"
           } >> "$GITHUB_OUTPUT"
@@ -419,12 +425,18 @@ jobs:
           path: done.txt
           retention-days: 1
 
+  # One job per theme: Maestro on the iOS simulator is slow (about 25 minutes a theme), so the
+  # themes run side by side, each with its own build, instead of one after the other.
   ios:
-    name: iOS
+    name: iOS (${{ matrix.theme }})
     needs: config
     if: needs.config.outputs.ios == 'true'
     runs-on: macos-26
-    timeout-minutes: 150
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        theme: ${{ fromJSON(needs.config.outputs.ios_themes) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -582,7 +594,7 @@ jobs:
         if: hashFiles('capture/out/builds/navigator.app/Info.plist') != ''
         env:
           CAPTURE_PHASE: run
-          CAPTURE_THEMES: ${{ needs.config.outputs.themes }}
+          CAPTURE_THEMES: ${{ matrix.theme }}
           SIMULATOR_ID: ${{ steps.sim.outputs.udid }}
           NAVIGATOR_DRIVER_PASSWORD: ${{ steps.stack.outputs.password }}
         run: ./scripts/mobile/navigator-capture.sh ios app "${{ steps.stack.outputs.url }}"
@@ -590,7 +602,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: navigator-app-ios
+          name: navigator-app-ios-${{ matrix.theme }}
           path: capture/out/navigator-app/ios
           if-no-files-found: warn
           retention-days: 14
@@ -601,7 +613,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: navigator-done-ios
+          name: navigator-done-ios-${{ matrix.theme }}
           path: done.txt
           retention-days: 1
 
@@ -625,6 +637,22 @@ jobs:
         with:
           pattern: navigator-app-*
           path: capture/out/raw
+
+      # iOS comes as one artifact per theme: put them back together as one platform.
+      - name: Merge the iOS themes
+        run: |
+          set -euo pipefail
+          raw=capture/out/raw
+          mkdir -p "$raw/navigator-app-ios"
+          for dir in "$raw"/navigator-app-ios-*; do
+            [[ -d "$dir" ]] || continue
+            for list in failures.txt skipped.txt; do
+              if [[ -f "$dir/$list" ]]; then cat "$dir/$list" >> "$raw/navigator-app-ios/$list"; fi
+            done
+            find "$dir" -maxdepth 1 -name '*.png' -exec cp {} "$raw/navigator-app-ios/" \;
+            if [[ -d "$dir/debug" ]]; then mkdir -p "$raw/navigator-app-ios/debug" && cp -R "$dir/debug/." "$raw/navigator-app-ios/debug/"; fi
+          done
+          echo "iOS: $(find "$raw/navigator-app-ios" -maxdepth 1 -name '*.png' | wc -l | tr -d ' ') screenshots"
 
       - name: Build the gallery
         run: |
