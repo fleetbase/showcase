@@ -57,7 +57,10 @@ x-api-env: &api-env
   # Every extension counts as already in the image: an install only writes the install record,
   # inside the request. Nothing is downloaded, and no installer worker is needed.
   REGISTRY_PREINSTALLED_EXTENSIONS: "true"
-  OSRM_HOST: https://router.project-osrm.org
+  # The public demo server by default, which Fleet-Ops never routes through server-side, so
+  # route lines are straight-line estimates. The Navigator capture sets OSRM_HOST to the stack's
+  # own OSRM (the `routing` profile below) so the app draws the road.
+  OSRM_HOST: ${OSRM_HOST:-https://router.project-osrm.org}
   # Order ETAs: by default Fleet-Ops tries Google Routes (no key here), then the public OSRM
   # demo server, then its own calculation, and badges anything not from the first as
   # "Fallback ETA". Which one answered varied run to run (OSRM refuses some requests under
@@ -177,6 +180,17 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  # Road routing for Singapore, only with COMPOSE_PROFILES=routing (the Navigator capture). The
+  # map is built into ./osrm-data by the workflow (osrm-extract, -partition, -customize) before
+  # the stack starts.
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend:v5.27.1
+    profiles: [routing]
+    restart: unless-stopped
+    command: osrm-routed --algorithm mld /data/singapore.osrm
+    volumes:
+      - ./osrm-data:/data:ro
 
   socket:
     image: socketcluster/socketcluster:v17.4.0

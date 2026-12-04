@@ -32,7 +32,7 @@ printf '%s\n' "$JSON" >.navigator-fixtures.json
 python3 - <<'PY'
 import json
 f = json.load(open('.navigator-fixtures.json'))
-for key in ('api_key', 'driver_email', 'driver', 'route_order', 'offer_order', 'dispatch_chat', 'fuel_report', 'issue', 'inspection_form', 'inspection_failed'):
+for key in ('api_key', 'driver_email', 'driver', 'route_order', 'offer_order', 'dispatch_chat', 'fuel_report', 'issue', 'inspection_form', 'inspection_failed', 'offer_driver_email', 'offer_driver', 'incoming_pickup', 'incoming_dropoff'):
     if not f.get(key):
         raise SystemExit(f'::error::.navigator-fixtures.json is missing {key}')
 if not f.get('driver_password'):

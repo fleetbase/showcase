@@ -58,6 +58,9 @@ mkdir -p "$OUT"
 FIXTURES="$PWD/.navigator-fixtures.json"
 fixture() { python3 -c "import json; f=json.load(open('$FIXTURES')); v=f.get('$1'); print((v or {}).get('$2', '') if '$2' else v)"; }
 LAT="$(fixture driver latitude)"
+# The incoming offer (07) is taken as the second driver, in Jurong East.
+OFFER_LAT="$(fixture offer_driver latitude)"
+OFFER_LNG="$(fixture offer_driver longitude)"
 LNG="$(fixture driver longitude)"
 
 # The Google Services Gradle plugin refuses to build without a Firebase config, which the app's
@@ -131,6 +134,10 @@ build_and_install() {
             if [[ "$PHASE" != build ]]; then
                 adb uninstall "$APP_ID" >/dev/null 2>&1 || true
                 adb install -r "$BUILDS/navigator.apk" || return 1
+                # What a driver does when the app asks: let it run in the background. Otherwise
+                # Home leads with "The phone pauses the app to save battery" (a real check, true
+                # of a fresh emulator), over the screenshots.
+                adb shell dumpsys deviceidle whitelist +"$APP_ID" >/dev/null || true
             fi
             ;;
     esac
@@ -156,7 +163,10 @@ if [[ "$PHASE" == build ]]; then
     exit 0
 fi
 
-FLOWS=(01-sign-in 02-jobs 03-chat 04-vehicle 05-reports 06-account)
+FLOWS=(01-sign-in 02-jobs 03-chat 04-vehicle 05-reports 06-account 07-incoming-offer)
+# Flows that start the app afresh and sign in themselves: a retry can start from one of these
+# instead of from the beginning.
+SELF_STARTING=(01-sign-in 07-incoming-offer)
 
 # The emulator's own apps can hang on a busy runner and cover the app with a dialog; see
 # android-anr-watcher.sh.
@@ -193,8 +203,8 @@ maestro_flow() {
     (cd "$shots" && maestro test --test-output-dir "$debug" "$APP_DIR/.maestro/screenshots/${flow}.yaml" \
         -e "APP_ID=${APP_ID}" \
         -e "SHOT_SUFFIX=${suffix}" \
-        -e "LATITUDE=${LAT}" \
-        -e "LONGITUDE=${LNG}" \
+        -e "LATITUDE=${FLOW_LAT}" \
+        -e "LONGITUDE=${FLOW_LNG}" \
         -e "DRIVER_EMAIL=$(fixture driver_email '')" \
         -e "DRIVER_PASSWORD=${NAVIGATOR_DRIVER_PASSWORD:-}" \
         -e "ROUTE_ORDER=$(fixture route_order '')" \
@@ -203,17 +213,26 @@ maestro_flow() {
         -e "FUEL_REPORT=$(fixture fuel_report '')" \
         -e "ISSUE=$(fixture issue '')" \
         -e "INSPECTION_FORM=$(fixture inspection_form '')" \
-        -e "INSPECTION_FAILED=$(fixture inspection_failed '')")
+        -e "INSPECTION_FAILED=$(fixture inspection_failed '')" \
+        -e "OFFER_DRIVER_EMAIL=$(fixture offer_driver_email '')" \
+        -e "INCOMING_PICKUP=$(fixture incoming_pickup '')" \
+        -e "INCOMING_DROPOFF=$(fixture incoming_dropoff '')" \
+        -e "API_URL=${URL}" \
+        -e "API_KEY=$(fixture api_key '')")
 }
 
 run_flow() {
     local flow="$1" theme="$2" suffix="$3" shots="$4"
     local debug="${OUT}/debug/${theme}/${flow}"
     mkdir -p "$debug"
+    FLOW_LAT="$LAT" FLOW_LNG="$LNG"
+    if [[ "$flow" == 07-incoming-offer ]]; then
+        FLOW_LAT="$OFFER_LAT" FLOW_LNG="$OFFER_LNG"
+    fi
     # The emulator's own GPS at the driver as well as Maestro's setLocation, as for Passenger:
     # the issue form needs a position fix, and the offer is listed by distance from it.
     if [[ "$PLATFORM" == android ]]; then
-        adb emu geo fix "$LNG" "$LAT" >/dev/null 2>&1 || true
+        adb emu geo fix "$FLOW_LNG" "$FLOW_LAT" >/dev/null 2>&1 || true
     fi
     # Where takeScreenshot writes has moved between Maestro versions, so run in SHOTS with SHOTS
     # as the output directory and collect by name from anywhere it may have landed.
@@ -236,17 +255,31 @@ for THEME in "${THEMES[@]}"; do
 
     # One retry for the whole theme, from a fresh start: the first launch after an install
     # sometimes loses the driver (iOS "driver not ready in time") or a tap.
+    START=0
     for ATTEMPT in 1 2; do
         FAILED=""
-        for FLOW in "${FLOWS[@]}"; do
+        for FLOW in "${FLOWS[@]:$START}"; do
             echo "==> ${PLATFORM} (${THEME}): ${FLOW}"
+            STARTED=$SECONDS
             if ! run_flow "$FLOW" "$THEME" "$SUFFIX" "$SHOTS"; then
+                # Over in seconds, before a step ran: Maestro lost the device, not the app, which
+                # is still where the flow starts from. Once more in place.
+                if (( SECONDS - STARTED < 20 )); then
+                    echo "==> ${FLOW} stopped before it began; again in place"
+                    run_flow "$FLOW" "$THEME" "$SUFFIX" "$SHOTS" && continue
+                fi
                 FAILED="$FLOW"
                 break
             fi
         done
         [[ -z "$FAILED" ]] && break
         echo "==> ${THEME}: attempt ${ATTEMPT} stopped at ${FAILED}"
+        START=0
+        for i in "${!FLOWS[@]}"; do
+            if [[ "${FLOWS[$i]}" == "$FAILED" && " ${SELF_STARTING[*]} " == *" $FAILED "* ]]; then
+                START=$i
+            fi
+        done
     done
     [[ -n "$FAILED" ]] && echo "${THEME}: stopped at ${FAILED}; partial screenshots kept" >>"$FAILURES"
 

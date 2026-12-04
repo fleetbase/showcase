@@ -69,6 +69,7 @@ jobs:
       ios: ${{ steps.cfg.outputs.ios }}
       android: ${{ steps.cfg.outputs.android }}
       themes: ${{ steps.cfg.outputs.themes }}
+      ios_themes: ${{ steps.cfg.outputs.ios_themes }}
       markers: ${{ steps.cfg.outputs.markers }}
       open_pr: ${{ steps.cfg.outputs.open_pr }}
     steps:
@@ -117,10 +118,14 @@ jobs:
           fi
 
           # The capture jobs' done markers the stack waits for.
+          # iOS captures each theme in its own job (half the wait), so it has one marker per theme.
           MARKERS=""
-          for platform in ios android; do
-            [[ " $PLATFORMS " == *" $platform "* ]] && MARKERS="$MARKERS navigator-done-$platform"
-          done
+          [[ " $PLATFORMS " == *" android "* ]] && MARKERS="$MARKERS navigator-done-android"
+          if [[ " $PLATFORMS " == *" ios "* ]]; then
+            for theme in $THEMES; do MARKERS="$MARKERS navigator-done-ios-$theme"; done
+          fi
+          # shellcheck disable=SC2086 # one argument per theme
+          IOS_THEMES="$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1:]))' $THEMES)"
 
           {
             echo "app_ref=$APP_REF"
@@ -128,6 +133,7 @@ jobs:
             echo "ios=$([[ " $PLATFORMS " == *" ios "* ]] && echo true || echo false)"
             echo "android=$([[ " $PLATFORMS " == *" android "* ]] && echo true || echo false)"
             echo "themes=$THEMES"
+            echo "ios_themes=$IOS_THEMES"
             echo "markers=${MARKERS# }"
             echo "open_pr=$OPEN_PR"
           } >> "$GITHUB_OUTPUT"
@@ -174,10 +180,41 @@ jobs:
           echo "::add-mask::$PASSWORD"
           echo "value=$PASSWORD" >> "$GITHUB_OUTPUT"
 
+      # Road routing for the app's maps: an OSRM map of Singapore (cut from Geofabrik's
+      # Malaysia, Singapore and Brunei extract), built once and cached. Without a road engine
+      # Fleet-Ops draws every route as a straight dashed line.
+      - name: Restore the road map
+        id: osrm-cache
+        uses: actions/cache@v4
+        with:
+          path: osrm-data
+          key: osrm-singapore-mld-v5.27.1-1
+
+      - name: Build the road map
+        if: steps.osrm-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq osmium-tool >/dev/null
+          mkdir -p osrm-data
+          # Geofabrik first, then the openstreetmap.fr mirror; --retry-all-errors also retries failed connections.
+          fetch() { curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o osrm-data/region.osm.pbf "$1"; }
+          fetch https://download.geofabrik.de/asia/malaysia-singapore-brunei-latest.osm.pbf \
+            || fetch https://download.openstreetmap.fr/extracts/asia/singapore-latest.osm.pbf
+          osmium extract --overwrite -b 103.59,1.15,104.10,1.48 osrm-data/region.osm.pbf -o osrm-data/singapore.osm.pbf
+          rm osrm-data/region.osm.pbf
+          osrm() { docker run --rm -v "$PWD/osrm-data:/data" ghcr.io/project-osrm/osrm-backend:v5.27.1 "$@"; }
+          osrm osrm-extract -p /opt/car.lua /data/singapore.osm.pbf
+          osrm osrm-partition /data/singapore.osrm
+          osrm osrm-customize /data/singapore.osrm
+          rm osrm-data/singapore.osm.pbf
+          du -sh osrm-data
+
       - name: Start the stack
         env:
           RELEASE_TAG: ${{ needs.config.outputs.tag }}
           APP_URL: ${{ steps.tunnel.outputs.url }}
+          COMPOSE_PROFILES: routing
+          OSRM_HOST: http://osrm:5000
           # Optional. With a key the API can geocode and route; the seeded places carry their
           # own coordinates, so the flows don't depend on it.
           GOOGLE_MAPS_API_KEY: ${{ secrets.NAVIGATOR_APP_GOOGLE_MAPS_API_KEY || secrets.STOREFRONT_APP_GOOGLE_MAPS_API_KEY }}
@@ -185,6 +222,19 @@ jobs:
 
       - name: Provision
         run: ./scripts/provision.sh
+
+      # Fail here, not in the screenshots: the API must reach the road engine (Suntec City to
+      # Raffles City).
+      - name: Check the road engine
+        run: |
+          set -euo pipefail
+          for _ in $(seq 30); do
+            if docker compose exec -T application php -r 'echo @file_get_contents("http://osrm:5000/route/v1/driving/103.8572,1.2950;103.8526,1.2934?overview=false");' | grep -q '"code":"Ok"'; then
+              echo "Road engine answering"; exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::OSRM did not answer from the API container"; docker compose logs --no-color --tail=50 osrm; exit 1
 
       # Only what the app needs: the organization, the API key (Developers) and the Navigator
       # area. The other areas' drivers and orders would only crowd the driver's offers.
@@ -354,6 +404,22 @@ jobs:
           echo "url=$URL" >> "$GITHUB_OUTPUT"
           echo "password=$PASSWORD" >> "$GITHUB_OUTPUT"
 
+      # The app's NDK isn't on the runner image, and Gradle's own download of it can come back
+      # corrupt ("Archive is not a ZIP archive") with no retry. Install it first, up to three times.
+      - name: Install the NDK
+        working-directory: app
+        run: |
+          set -euo pipefail
+          NDK="$(sed -n 's/.*ndkVersion *= *"\([^"]*\)".*/\1/p' android/build.gradle | head -1)"
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' | sort -V | tail -1)"
+          for attempt in 1 2 3; do
+            if printf 'y\n%.0s' {1..10} | "$SDKMANAGER" --install "ndk;$NDK" >/dev/null && [ -f "$ANDROID_HOME/ndk/$NDK/source.properties" ]; then
+              echo "NDK $NDK installed"; exit 0
+            fi
+            echo "NDK $NDK install failed (attempt $attempt)"; rm -rf "$ANDROID_HOME/ndk/$NDK"; sleep 15
+          done
+          exit 1
+
       # Before the emulator boots: Gradle's native compile next to a running emulator starves the
       # runner (see the Storefront workflow).
       - name: Build the APK
@@ -419,12 +485,18 @@ jobs:
           path: done.txt
           retention-days: 1
 
+  # One job per theme: Maestro on the iOS simulator is slow (about 25 minutes a theme), so the
+  # themes run side by side, each with its own build, instead of one after the other.
   ios:
-    name: iOS
+    name: iOS (${{ matrix.theme }})
     needs: config
     if: needs.config.outputs.ios == 'true'
     runs-on: macos-26
-    timeout-minutes: 150
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        theme: ${{ fromJSON(needs.config.outputs.ios_themes) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -582,7 +654,7 @@ jobs:
         if: hashFiles('capture/out/builds/navigator.app/Info.plist') != ''
         env:
           CAPTURE_PHASE: run
-          CAPTURE_THEMES: ${{ needs.config.outputs.themes }}
+          CAPTURE_THEMES: ${{ matrix.theme }}
           SIMULATOR_ID: ${{ steps.sim.outputs.udid }}
           NAVIGATOR_DRIVER_PASSWORD: ${{ steps.stack.outputs.password }}
         run: ./scripts/mobile/navigator-capture.sh ios app "${{ steps.stack.outputs.url }}"
@@ -590,7 +662,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: navigator-app-ios
+          name: navigator-app-ios-${{ matrix.theme }}
           path: capture/out/navigator-app/ios
           if-no-files-found: warn
           retention-days: 14
@@ -601,7 +673,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: navigator-done-ios
+          name: navigator-done-ios-${{ matrix.theme }}
           path: done.txt
           retention-days: 1
 
@@ -625,6 +697,22 @@ jobs:
         with:
           pattern: navigator-app-*
           path: capture/out/raw
+
+      # iOS comes as one artifact per theme: put them back together as one platform.
+      - name: Merge the iOS themes
+        run: |
+          set -euo pipefail
+          raw=capture/out/raw
+          mkdir -p "$raw/navigator-app-ios"
+          for dir in "$raw"/navigator-app-ios-*; do
+            [[ -d "$dir" ]] || continue
+            for list in failures.txt skipped.txt; do
+              if [[ -f "$dir/$list" ]]; then cat "$dir/$list" >> "$raw/navigator-app-ios/$list"; fi
+            done
+            find "$dir" -maxdepth 1 -name '*.png' -exec cp {} "$raw/navigator-app-ios/" \;
+            if [[ -d "$dir/debug" ]]; then mkdir -p "$raw/navigator-app-ios/debug" && cp -R "$dir/debug/." "$raw/navigator-app-ios/debug/"; fi
+          done
+          echo "iOS: $(find "$raw/navigator-app-ios" -maxdepth 1 -name '*.png' | wc -l | tr -d ' ') screenshots"
 
       - name: Build the gallery
         run: |

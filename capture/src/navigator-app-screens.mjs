@@ -25,7 +25,7 @@ export const NAVIGATOR_APP_SECTIONS = [
     {
         key: 'jobs',
         title: 'Jobs',
-        note: 'Hafiz Rahman’s day in Singapore: two drops done, one on the way, two this afternoon, and a job on offer nearby.',
+        note: 'Hafiz Rahman’s day in Singapore: two drops done, one on the way, two this afternoon, and a job on offer nearby, then one arriving for Mei Ling Tan in Jurong East.',
         screens: [
             ['navigator-app-orders-screen', 'Orders'],
             ['navigator-app-route-list', 'Today’s route'],
@@ -37,6 +37,7 @@ export const NAVIGATOR_APP_SECTIONS = [
             ['navigator-app-order-activity-update', 'Next step'],
             ['navigator-app-proof-create-signature', 'Signature'],
             ['navigator-app-offers-list', 'Offers'],
+            ['navigator-app-offer-dialog', 'Incoming offer'],
         ],
     },
     {
