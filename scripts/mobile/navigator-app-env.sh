@@ -40,10 +40,12 @@ env = {
 # The Android map needs a key, or it draws an empty grid. iOS uses Apple Maps and needs none.
 if os.environ.get('GOOGLE_MAPS_API_KEY'):
     env['GOOGLE_MAPS_API_KEY'] = os.environ['GOOGLE_MAPS_API_KEY']
-# Background location on Android release builds is licensed per application ID; without a key
-# the tracker still runs, but may say so on screen.
-if os.environ.get('TRANSISTORSOFT_LICENSE_KEY_ANDROID'):
-    env['TRANSISTORSOFT_LICENSE_KEY_ANDROID'] = os.environ['TRANSISTORSOFT_LICENSE_KEY_ANDROID']
+# Background location in release builds is licensed per bundle id / application ID
+# (io.fleetbase.navigator); without a key the tracker still runs, but Android puts
+# "LICENSE VALIDATION FAILURE" on screen, into the screenshots.
+for key in ('TRANSISTORSOFT_LICENSE_KEY_ANDROID', 'TRANSISTORSOFT_LICENSE_KEY_IOS'):
+    if os.environ.get(key):
+        env[key] = os.environ[key]
 
 with open(f'{app_dir}/.env.showcase', 'w') as out:
     out.write(''.join(f'{k}={v}\n' for k, v in env.items()))

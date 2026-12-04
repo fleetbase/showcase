@@ -21,18 +21,29 @@ if ! command -v cloudflared >/dev/null 2>&1; then
 fi
 
 : >"$LOG"
-nohup cloudflared tunnel --no-autoupdate --url "http://localhost:${PORT}" >"$LOG" 2>&1 &
-echo $! >.tunnel.pid
-
-for _ in $(seq 1 60); do
-    URL="$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$LOG" | head -n1 || true)"
-    if [[ -n "$URL" ]]; then
-        printf '%s\n' "$URL"
-        exit 0
+# Quick tunnels are rate limited (HTTP 429 from Cloudflare's tunnelstore), so a refusal is retried
+# with a growing wait before the run gives up.
+for wait in 0 20 45 90; do
+    if [[ -s .tunnel.pid ]]; then kill "$(cat .tunnel.pid)" 2>/dev/null || true; fi
+    if (( wait )); then
+        echo "==> no tunnel yet; trying again in ${wait}s" >&2
+        sleep "$wait"
     fi
-    sleep 1
+    : >"$LOG"
+    nohup cloudflared tunnel --no-autoupdate --url "http://localhost:${PORT}" >"$LOG" 2>&1 &
+    echo $! >.tunnel.pid
+    for _ in $(seq 1 60); do
+        URL="$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$LOG" | grep -v '^https://api\.' | head -n1 || true)"
+        if [[ -n "$URL" ]]; then
+            printf '%s\n' "$URL"
+            exit 0
+        fi
+        # cloudflared exits when provisioning is refused; no point waiting out the minute.
+        kill -0 "$(cat .tunnel.pid)" 2>/dev/null || break
+        sleep 1
+    done
+    tail -n 5 "$LOG" >&2 || true
 done
 
-echo "::error::cloudflared did not report a tunnel URL within 60s" >&2
-tail -n 20 "$LOG" >&2 || true
+echo "::error::cloudflared did not report a tunnel URL after 4 attempts" >&2
 exit 1

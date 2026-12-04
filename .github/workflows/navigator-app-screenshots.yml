@@ -137,7 +137,7 @@ jobs:
     name: Stack
     needs: config
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 200
     steps:
       - uses: actions/checkout@v4
 
@@ -160,7 +160,9 @@ jobs:
 
       - name: Open the tunnel
         id: tunnel
-        run: echo "url=$(./scripts/mobile/tunnel.sh)" >> "$GITHUB_OUTPUT"
+        run: |
+          URL="$(./scripts/mobile/tunnel.sh)"
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
 
       # A fresh password for the seeded driver per run, set by navigator-fixtures.sh. It opens
       # only this stack, which is gone when the run ends.
@@ -233,11 +235,11 @@ jobs:
         run: |
           set -euo pipefail
           read -r -a wanted <<<"${{ needs.config.outputs.markers }}"
-          deadline=$(( $(date +%s) + 120 * 60 ))
+          deadline=$(( $(date +%s) + 170 * 60 ))
           for marker in "${wanted[@]}"; do
             until gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" --jq '.artifacts[].name' | grep -qx "$marker"; do
               if (( $(date +%s) > deadline )); then
-                echo "::warning::Gave up waiting for ${marker} after 120 minutes."
+                echo "::warning::Gave up waiting for ${marker} after 170 minutes."
                 break 2
               fi
               sleep 20
@@ -262,7 +264,7 @@ jobs:
     needs: config
     if: needs.config.outputs.android == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
@@ -360,7 +362,7 @@ jobs:
           GOOGLE_MAPS_API_KEY: ${{ secrets.NAVIGATOR_APP_GOOGLE_MAPS_API_KEY || secrets.STOREFRONT_APP_GOOGLE_MAPS_API_KEY }}
           # Optional. Without a licence the background location SDK runs in its evaluation mode
           # on a release build; the flows don't depend on tracking.
-          TRANSISTORSOFT_LICENSE_KEY_ANDROID: ${{ secrets.NAVIGATOR_TRANSISTORSOFT_LICENSE_KEY_ANDROID }}
+          TRANSISTORSOFT_LICENSE_KEY_ANDROID: ${{ secrets.NAVIGATOR_TRANSISTORSOFT_LICENSE_KEY_ANDROID || secrets.TRANSISTORSOFT_LICENSE_KEY_ANDROID }}
         run: ./scripts/mobile/navigator-capture.sh android app "${{ steps.stack.outputs.url }}"
 
       - name: Stop the build daemons
@@ -422,7 +424,7 @@ jobs:
     needs: config
     if: needs.config.outputs.ios == 'true'
     runs-on: macos-26
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
 
@@ -500,6 +502,10 @@ jobs:
         working-directory: app/ios
         env:
           RCT_NEW_ARCH_ENABLED: '1'
+          # The app's Podfile fixes react-native-config's Release ENVFILE (the JS Config values)
+          # at install time, to .env.prod unless this is set; the build's own ENVFILE can't
+          # change it later. The file itself is written once the stack is up.
+          ENVFILE: .env.showcase
         run: bundle exec pod install
 
       - name: Install Maestro
@@ -547,6 +553,7 @@ jobs:
         env:
           CAPTURE_PHASE: build
           GOOGLE_MAPS_API_KEY: ${{ secrets.NAVIGATOR_APP_GOOGLE_MAPS_API_KEY || secrets.STOREFRONT_APP_GOOGLE_MAPS_API_KEY }}
+          TRANSISTORSOFT_LICENSE_KEY_IOS: ${{ secrets.NAVIGATOR_TRANSISTORSOFT_LICENSE_KEY_IOS }}
         run: ./scripts/mobile/navigator-capture.sh ios app "${{ steps.stack.outputs.url }}"
 
       - name: Wait for the simulator
