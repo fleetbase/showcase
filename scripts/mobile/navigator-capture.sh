@@ -260,7 +260,14 @@ for THEME in "${THEMES[@]}"; do
         FAILED=""
         for FLOW in "${FLOWS[@]:$START}"; do
             echo "==> ${PLATFORM} (${THEME}): ${FLOW}"
+            STARTED=$SECONDS
             if ! run_flow "$FLOW" "$THEME" "$SUFFIX" "$SHOTS"; then
+                # Over in seconds, before a step ran: Maestro lost the device, not the app, which
+                # is still where the flow starts from. Once more in place.
+                if (( SECONDS - STARTED < 20 )); then
+                    echo "==> ${FLOW} stopped before it began; again in place"
+                    run_flow "$FLOW" "$THEME" "$SUFFIX" "$SHOTS" && continue
+                fi
                 FAILED="$FLOW"
                 break
             fi
