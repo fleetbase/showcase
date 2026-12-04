@@ -55,10 +55,11 @@ STOREFRONT_REVIEW_ACCOUNTS="$(carry STOREFRONT_REVIEW_ACCOUNTS "")"
 FLEETOPS_CUSTOMER_VERIFICATION_BYPASS_CODE="$(carry FLEETOPS_CUSTOMER_VERIFICATION_BYPASS_CODE "")"
 FLEETOPS_CUSTOMER_REVIEW_ACCOUNTS="$(carry FLEETOPS_CUSTOMER_REVIEW_ACCOUNTS "")"
 # Road routing (the Navigator capture): COMPOSE_PROFILES=routing starts the osrm service, and
-# OSRM_HOST points Fleet-Ops at it. Empty keeps the straight-line estimates the console
-# captures are made with.
+# OSRM_HOST points Fleet-Ops at it, and ROUTING_DISPLAY_ENGINE=osrm makes it the engine Fleet-Ops
+# uses. Empty keeps the straight-line estimates the console captures are made with.
 COMPOSE_PROFILES="$(carry COMPOSE_PROFILES "")"
 OSRM_HOST="$(carry OSRM_HOST "")"
+ROUTING_DISPLAY_ENGINE="$(carry ROUTING_DISPLAY_ENGINE "")"
 
 cat > .env <<ENV
 # Written by scripts/up.sh — not committed.
@@ -74,6 +75,7 @@ FLEETOPS_CUSTOMER_VERIFICATION_BYPASS_CODE=${FLEETOPS_CUSTOMER_VERIFICATION_BYPA
 FLEETOPS_CUSTOMER_REVIEW_ACCOUNTS=${FLEETOPS_CUSTOMER_REVIEW_ACCOUNTS}
 COMPOSE_PROFILES=${COMPOSE_PROFILES}
 OSRM_HOST=${OSRM_HOST}
+ROUTING_DISPLAY_ENGINE=${ROUTING_DISPLAY_ENGINE}
 ENV
 
 if [[ "$HTTP_PORT" != "80" ]]; then

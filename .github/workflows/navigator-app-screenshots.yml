@@ -215,6 +215,7 @@ jobs:
           APP_URL: ${{ steps.tunnel.outputs.url }}
           COMPOSE_PROFILES: routing
           OSRM_HOST: http://osrm:5000
+          ROUTING_DISPLAY_ENGINE: osrm
           # Optional. With a key the API can geocode and route; the seeded places carry their
           # own coordinates, so the flows don't depend on it.
           GOOGLE_MAPS_API_KEY: ${{ secrets.NAVIGATOR_APP_GOOGLE_MAPS_API_KEY || secrets.STOREFRONT_APP_GOOGLE_MAPS_API_KEY }}
@@ -223,11 +224,16 @@ jobs:
       - name: Provision
         run: ./scripts/provision.sh
 
-      # Fail here, not in the screenshots: the API must reach the road engine (Suntec City to
-      # Raffles City).
+      # Fail here, not in the screenshots: Fleet-Ops must pick OSRM as its engine, and the API must
+      # reach it (Suntec City to Raffles City).
       - name: Check the road engine
         run: |
           set -euo pipefail
+          ENGINE="$(docker compose exec -T application php artisan tinker --execute='echo \Fleetbase\FleetOps\Support\Routing\RoutingEngineResolver::resolve();' 2>&1 | tail -1 | tr -d '[:space:]')"
+          echo "Fleet-Ops routing engine: ${ENGINE}"
+          if [[ "$ENGINE" != "osrm" ]]; then
+            echo "::error::Fleet-Ops routes with '${ENGINE}', not osrm (ROUTING_DISPLAY_ENGINE and OSRM_HOST)"; exit 1
+          fi
           for _ in $(seq 30); do
             if docker compose exec -T application php -r 'echo @file_get_contents("http://osrm:5000/route/v1/driving/103.8572,1.2950;103.8526,1.2934?overview=false");' | grep -q '"code":"Ok"'; then
               echo "Road engine answering"; exit 0

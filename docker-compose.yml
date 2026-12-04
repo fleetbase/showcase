@@ -61,6 +61,10 @@ x-api-env: &api-env
   # route lines are straight-line estimates. The Navigator capture sets OSRM_HOST to the stack's
   # own OSRM (the `routing` profile below) so the app draws the road.
   OSRM_HOST: ${OSRM_HOST:-https://router.project-osrm.org}
+  # Which engine Fleet-Ops draws routes and works out tracking with. Its default is Valhalla, and
+  # with no Valhalla here it falls back to straight lines, so OSRM_HOST alone is not enough: the
+  # Navigator capture sets this to osrm as well.
+  ROUTING_DISPLAY_ENGINE: ${ROUTING_DISPLAY_ENGINE:-valhalla}
   # Order ETAs: by default Fleet-Ops tries Google Routes (no key here), then the public OSRM
   # demo server, then its own calculation, and badges anything not from the first as
   # "Fallback ETA". Which one answered varied run to run (OSRM refuses some requests under
