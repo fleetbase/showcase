@@ -322,6 +322,13 @@ export default {
                 // frame doesn't depend on when the automatic fit ran against the pane's size.
                 const fit = page.locator('.oc-flow-zoom button').nth(2);
                 await fit.waitFor({ state: 'visible' });
+                // Fit does nothing until the steps are drawn (an empty graph has no box), and
+                // the controls appear before them: one run in two pressed it too early and kept
+                // the flow at scale 1. Wait for all ten steps and the layout to rest first.
+                await page.waitForFunction(() => document.querySelectorAll('.joint-element').length >= 10, null, { timeout: 20000 });
+                await page.waitForTimeout(800);
+                await fit.click();
+                await page.waitForTimeout(400);
                 await fit.click();
             },
             waitForAfterInteract: '.fleetops-pill-tabs .ui-tab.active, .fleetops-oc .oc-flow-zoom',
