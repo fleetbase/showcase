@@ -180,13 +180,13 @@ const V0425 = [
     seeded('v-catalog-edit', 'storefront-catalog-edit', ({ publicId }) => `/storefront/catalogs/${publicId}`, { id: 'catalog-editor', waitFor: '[data-test-catalog-editor]' }),
     page('v-customers', 'storefront-customers-list', '/storefront/customers', { waitFor: '[data-test-customers-card], .fb-window tbody tr' }),
     seeded('v-customer-details', 'storefront-customer-details', ({ publicId }) => `/storefront/customers/${publicId}`, { id: 'customer-details', waitFor: OVERLAY }),
-    page('v-food-trucks', 'storefront-food-trucks-list', '/storefront/food-trucks', { waitFor: '[data-test-trucks-header], [data-test-trucks-view-toggle]', extraSettleMs: 2500 }),
+    page('v-food-trucks', 'storefront-food-trucks-list', '/storefront/food-trucks', { waitFor: '[data-test-trucks-header], [data-test-truck-vehicle-cell]', extraSettleMs: 2500 }),
     {
         // The trucks page's Map button: trucks with a reported position on a map.
         id: 'v-food-trucks-map',
         file: 'storefront-food-trucks-map',
         url: '/storefront/food-trucks',
-        waitFor: '[data-test-trucks-map], [data-test-trucks-view-toggle]',
+        waitFor: '[data-test-trucks-map], [data-test-truck-vehicle-cell]',
         interact: async (p) => {
             // v0.10.0: Map is an option of the window's view switch.
             const button = p.locator('[data-test-trucks-map]');
@@ -204,18 +204,24 @@ const V0425 = [
     page('v-push-notifications', 'storefront-push-notifications', '/storefront/promotions/push-notifications'),
     page('v-settings', 'storefront-settings', '/storefront/settings', { waitFor: '[data-test-settings-shell], [data-test-settings-header], main' }),
     page('v-settings-api', 'storefront-settings-api', '/storefront/settings/api', { waitFor: '[data-test-settings-shell], [data-test-settings-api]' }),
-    page('v-settings-locations', 'storefront-store-locations-list', '/storefront/settings/locations', { waitFor: '[data-test-settings-shell]' }),
-    page('v-settings-gateways', 'storefront-payment-gateways-list', '/storefront/settings/gateways', { waitFor: '[data-test-settings-shell]' }),
-    page('v-settings-notifications', 'storefront-notification-settings', '/storefront/settings/notifications', { waitFor: '[data-test-settings-shell]' }),
+    page('v-settings-locations', 'storefront-store-locations-list', '/storefront/settings/locations', { waitFor: '[data-test-settings-shell], [data-test-settings-locations]' }),
+    page('v-settings-gateways', 'storefront-payment-gateways-list', '/storefront/settings/gateways', { waitFor: '[data-test-settings-shell], [data-test-settings-gateways]' }),
+    page('v-settings-notifications', 'storefront-notification-settings', '/storefront/settings/notifications', { waitFor: '[data-test-settings-shell], [data-test-settings-notifications]' }),
 
     // ── Network context ────────────────────────────────────────────────────────────────────────
     page('v-networks', 'storefront-networks-list', '/storefront/networks'),
     seeded('network-overview', 'storefront-network-details', network(''), { waitFor: '[data-test-network-overview]', extraSettleMs: 2500 }),
     seeded('network-stores', 'storefront-network-stores-list', network('/stores'), { waitFor: NETWORK_PAGE }),
     seeded('network-stores-approval', 'storefront-network-stores-list-pending', network('/stores'), {
-        waitFor: '[data-test-status-tab="approval"]',
-        interact: tab('approval'),
-        waitForAfterInteract: '[data-test-status-tab="approval"][aria-selected="true"]',
+        waitFor: '[data-test-status-tab="approval"], [data-test-store-filters]',
+        interact: async (p) => {
+            if (await p.locator('[data-test-status-tab="approval"]').count()) return tab('approval')(p);
+            // v0.10.0: the status tabs became the Filters menu's Status group.
+            await p.locator('[data-test-store-filters]').first().click();
+            await p.locator('.next-dd-item', { hasText: 'Awaiting approval' }).first().click();
+            await p.keyboard.press('Escape');
+        },
+        waitForAfterInteract: '[data-test-status-tab="approval"][aria-selected="true"], [data-test-storefront-network-page] tbody tr',
     }),
     seeded('network-stores-invite', 'storefront-network-invite-stores', network('/stores'), {
         waitFor: NETWORK_PAGE,
@@ -225,11 +231,11 @@ const V0425 = [
         waitForAfterInteract: '[data-test-invite-panel]',
     }),
     seeded('network-store-details', 'storefront-network-store-details', ({ publicId }) => `/storefront/networks/${publicId}`, { waitFor: '[data-test-network-store], [data-test-network-store-header]' }),
-    seeded('network-orders', 'storefront-network-orders-list', network('/orders'), { waitFor: '[data-test-network-orders-card]' }),
+    seeded('network-orders', 'storefront-network-orders-list', network('/orders'), { waitFor: '[data-test-network-orders-card], [data-test-order-filters]' }),
     seeded('network-order-create', 'storefront-network-order-create', network('/orders/new'), { waitFor: OVERLAY }),
-    seeded('network-trucks', 'storefront-network-trucks-list', network('/trucks'), { waitFor: '[data-test-trucks-header]' }),
-    seeded('network-customers', 'storefront-network-customers-list', network('/customers'), { waitFor: '[data-test-network-customers-card]' }),
-    seeded('network-categories', 'storefront-network-categories-list', network('/categories'), { waitFor: '[data-test-network-categories-card]' }),
+    seeded('network-trucks', 'storefront-network-trucks-list', network('/trucks'), { waitFor: '[data-test-trucks-header], [data-test-truck-vehicle-cell]' }),
+    seeded('network-customers', 'storefront-network-customers-list', network('/customers'), { waitFor: '[data-test-network-customers-card], [data-test-storefront-network-page] tbody tr' }),
+    seeded('network-categories', 'storefront-network-categories-list', network('/categories'), { waitFor: '[data-test-network-categories-card], [data-test-storefront-network-page] tbody tr' }),
     seeded('network-promotions', 'storefront-network-promotions-list', network('/promotions'), { waitFor: '[data-test-promotions-header]' }),
     seeded('network-campaigns', 'storefront-network-campaigns-list', network('/promotions/campaigns'), { waitFor: '[data-test-promotions-header]' }),
     seeded('network-segments', 'storefront-network-segments-list', network('/promotions/segments'), { waitFor: '[data-test-promotions-header]' }),
