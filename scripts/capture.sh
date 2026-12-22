@@ -96,6 +96,30 @@ fi
 
 SEEDED_FIXTURES="$(cat .seeded-fixtures.json 2>/dev/null || true)"
 
+# Freeze the API's clock at the browser's (capture/src/determinism.mjs FROZEN_TIME, the same
+# instant) for the length of the capture; see docker/api/clock.php. Octane's workers read the
+# file as they start, so they are reloaded each way. A stack started before the clock mount
+# existed has no prepend and the file changes nothing: recreate it with scripts/up.sh.
+SERVER_CLOCK='2026-01-20T08:00:00+08:00'
+set_server_clock() {
+    local at="$1"
+    if [[ -n "$at" ]]; then
+        docker compose exec -T application sh -c "printf '%s' '${at}' > /fleetbase/api/storage/app/.showcase-clock"
+    else
+        docker compose exec -T application rm -f /fleetbase/api/storage/app/.showcase-clock
+    fi
+    docker compose exec -T application php artisan octane:reload >/dev/null
+    # A reload is graceful: give the workers a moment to come back before the next request.
+    sleep 3
+}
+restore_clock() {
+    set_server_clock '' >/dev/null 2>&1 || true
+}
+
+echo "==> Freezing the API clock at ${SERVER_CLOCK}"
+set_server_clock "$SERVER_CLOCK"
+trap restore_clock EXIT
+
 # The Google Maps pass runs only with a key, which up.sh carried into .env. Without one the
 # Leaflet captures are the whole output, which is the default and the deterministic one.
 GOOGLE_MAPS_API_KEY="${GOOGLE_MAPS_API_KEY:-$(grep '^GOOGLE_MAPS_API_KEY=' .env 2>/dev/null | cut -d= -f2- || true)}"
@@ -222,10 +246,10 @@ for area in "${AREAS[@]}"; do
         # Admin screens need a system admin. Restore on any exit: an owner left as admin would
         # put the admin console's extra navigation into every later area's screenshots.
         set_user_type admin
-        trap 'set_user_type user >/dev/null 2>&1 || true' EXIT
+        trap 'set_user_type user >/dev/null 2>&1 || true; restore_clock' EXIT
         capture_area "$area" leaflet || FAILED_AREAS+=("$area")
         set_user_type user
-        trap - EXIT
+        trap restore_clock EXIT
         continue
     fi
     capture_area "$area" leaflet || FAILED_AREAS+=("$area")
@@ -237,12 +261,12 @@ if [[ -n "$GOOGLE_MAPS_API_KEY" ]]; then
     set_map_provider google
     # Restore Leaflet whatever happens below: a stack left on Google would make the next
     # Leaflet run capture Google tiles under Leaflet file names.
-    trap 'set_map_provider leaflet >/dev/null 2>&1 || true' EXIT
+    trap 'set_map_provider leaflet >/dev/null 2>&1 || true; restore_clock' EXIT
     for area in "${AREAS[@]}"; do
         capture_area "$area" google || FAILED_AREAS+=("${area} (google)")
     done
     set_map_provider leaflet
-    trap - EXIT
+    trap restore_clock EXIT
 else
     echo
     echo "    (no GOOGLE_MAPS_API_KEY — Google Maps pass skipped)"

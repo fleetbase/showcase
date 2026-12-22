@@ -168,6 +168,23 @@ try {
         }
     }
 
+    // The dashboard's Activity widget (v0.10.0) lists the latest tracking statuses. The
+    // "Order Created" row TrackingNumberObserver writes for every order that is not one of
+    // OrdersSeeder's (Storefront's, Ledger's, the network's) is stamped at wall-clock time,
+    // so the widget read "Dec 23, 02:49" on one run and another time on the next. Give each
+    // the moment its order was created, as if it had been written then.
+    $statuses = 0;
+    if (\Illuminate\Support\Facades\Schema::hasTable('tracking_statuses')) {
+        $statuses = \Illuminate\Support\Facades\DB::update(
+            'update tracking_statuses ts
+                join tracking_numbers tn on tn.uuid = ts.tracking_number_uuid
+                join orders o on o.uuid = tn.owner_uuid
+                set ts.created_at = o.created_at, ts.updated_at = o.created_at, tn.created_at = o.created_at, tn.updated_at = o.created_at
+              where o.company_uuid = ? and ts.created_at > ?',
+            [$company->uuid, '2026-03-01']
+        );
+    }
+
     // The opposite direction for drivers: their location age is measured against the SERVER
     // clock (TrackingContextBuilder: now() - drivers.updated_at), and nothing rendered reads
     // drivers.updated_at itself, so every driver is touched to real now — the offline one
@@ -199,6 +216,7 @@ try {
     echo 'FROZEN_WALLETS=' . $wallets . PHP_EOL;
     echo 'FROZEN_ACTIVITY=' . $activity . PHP_EOL;
     echo 'FROZEN_TRACKING=' . $tracking . PHP_EOL;
+    echo 'FROZEN_TRACKING_STATUSES=' . $statuses . PHP_EOL;
     echo 'DROPPED_RUNTIME_EVENTS=' . $runtime . PHP_EOL;
     echo 'FROZEN_ORDERS=' . $orders . PHP_EOL;
     echo 'FROZEN_CAMPAIGNS=' . $campaigns . PHP_EOL;

@@ -51,7 +51,7 @@
 	# matcher is a Caddy config error.
 	# Dual-role prefixes — simultaneously an engine mount and an API prefix. Only the API
 	# sub-paths are claimed; the bare prefix stays with the console:
-	#   storefront, ledger, customer-portal, ai, valhalla, vroom, oauth
+	#   storefront, ledger, pallet, customer-portal, ai, valhalla, vroom, oauth
 	# (`oauth` is core-api's OAuth provider. /oauth/authorize and /oauth/callback are console
 	# screens, the consent page and Continue-with sign-in, so only the API's own endpoints are
 	# claimed. /.well-known holds its discovery documents.)
@@ -68,6 +68,8 @@
 	@api path /int/* /v1/* /public/* \
  /storefront/int/* /storefront/v1/* \
  /ledger/int/* /ledger/v1/* /ledger/public/* \
+ /pallet/int/* /pallet/v1/* /pallet/purchase-approvals/* /pallet/purchase-confirmations/* /pallet/sales-substitutes/* \
+ /carriers/* \
  /customer-portal/int/* \
  /ai/int/* \
  /valhalla/int/* \
@@ -109,7 +111,7 @@
 		file_server
 	}
 
-	# Everything else is the console SPA: /, /fleet-ops/*, /iam/*, /storefront/*, /ledger/*,
+	# Everything else is the console SPA: /, /fleet-ops/*, /iam/*, /storefront/*, /ledger/*, /pallet/*,
 	# /developers/*, /~/:slug, /install, /onboard, /auth/*, /join/*, /assets/*,
 	# /extensions.json.
 	handle {

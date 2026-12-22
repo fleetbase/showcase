@@ -128,6 +128,9 @@ services:
       # file save, not a re-tar and re-dump. See seeders/README.md.
       - ./seeders:/fleetbase/api/database/seeders/Showcase:ro
       - api-storage:/fleetbase/api/storage/app
+      # Freezes the API's clock while scripts/capture.sh runs, and only then. See docker/api/clock.php.
+      - ./docker/api/clock.php:/fleetbase/showcase/clock.php:ro
+      - ./docker/api/showcase-clock.ini:/usr/local/etc/php/conf.d/zz-showcase-clock.ini:ro
 
   # The API image carries a HEALTHCHECK that probes its HTTP server. These two containers
   # replace the entrypoint with a worker and never listen, so the inherited check can only

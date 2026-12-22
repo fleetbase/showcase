@@ -173,6 +173,18 @@ class NetworkSeeder extends Seeder
             'orchard_store' => ['ION Orchard', '2 Orchard Turn', 'Singapore', 'SG', 1.3048, 103.8318],
             'rochor_store'  => ['Rochor Canal', '1 Rochor Canal Road', 'Singapore', 'SG', 1.3039, 103.8520],
             'tampines_store'=> ['Tampines Mall', '4 Tampines Central 5', 'Singapore', 'SG', 1.3525, 103.9447],
+            // Drop-offs across the island, so the live map's routes reach every corner of it
+            // rather than shuttling between six points (OrdersSeeder::seedLiveOrders).
+            'vivocity'      => ['VivoCity', '1 HarbourFront Walk', 'Singapore', 'SG', 1.2643, 103.8222],
+            'jewel_changi'  => ['Jewel Changi Airport', '78 Airport Boulevard', 'Singapore', 'SG', 1.3602, 103.9898],
+            'causeway_point'=> ['Causeway Point', '1 Woodlands Square', 'Singapore', 'SG', 1.4360, 103.7861],
+            'jurong_point'  => ['Jurong Point', '1 Jurong West Central 2', 'Singapore', 'SG', 1.3398, 103.7065],
+            'plq'           => ['Paya Lebar Quarter', '10 Paya Lebar Road', 'Singapore', 'SG', 1.3172, 103.8930],
+            'waterway_point'=> ['Waterway Point', '83 Punggol Central', 'Singapore', 'SG', 1.4067, 103.9020],
+            'amk_hub'       => ['AMK Hub', '53 Ang Mo Kio Avenue 3', 'Singapore', 'SG', 1.3693, 103.8484],
+            'holland_v'     => ['Holland Village', '211 Holland Avenue', 'Singapore', 'SG', 1.3112, 103.7959],
+            'tuas_link'     => ['Tuas Logistics Hub', '30 Tuas South Avenue 8', 'Singapore', 'SG', 1.2985, 103.6370],
+            'bedok_mall'    => ['Bedok Mall', '311 New Upper Changi Road', 'Singapore', 'SG', 1.3248, 103.9293],
         ];
 
         $models = [];

@@ -86,8 +86,17 @@ if [[ -n "${CI:-}" && "$(uname -s)" == Linux ]] && (( WSS_PORT >= 32768 )); then
     done
 fi
 
-echo "==> Pulling ${RELEASE_TAG}"
-docker compose pull --quiet
+# SKIP_PULL=1 starts images already on this machine under that tag, for previewing a release
+# before it is published (images built locally from its branch and tagged, e.g.
+# fleetbase/fleetbase-console:v0.10.0-preview). Never set in CI: a release run must show what
+# Docker Hub serves.
+if [[ -n "${SKIP_PULL:-}" ]]; then
+    echo "==> Using local images for ${RELEASE_TAG} (SKIP_PULL)"
+    docker compose pull --quiet --ignore-pull-failures proxy registry socket cache database
+else
+    echo "==> Pulling ${RELEASE_TAG}"
+    docker compose pull --quiet
+fi
 
 echo "==> Starting"
 # --wait blocks on the healthchecks, so provision.sh can assume the database is actually
