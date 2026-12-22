@@ -230,8 +230,21 @@ export async function captureAll({ browser, manifest, ids, baseUrl, apiHost, tok
                     }
                 };
 
+                // A renderer that crashes ("Target crashed") says nothing about the entry — the
+                // tab ran out of memory, typically on a long run under emulation — so such an
+                // entry gets one more go on a fresh page before it counts as failed.
+                const crashed = (error) => /Target crashed|Page crashed|Target page, context or browser has been closed/i.test(error?.message ?? '');
                 try {
-                    await withDeadline(captureEntry(), ENTRY_DEADLINE_MS, `[${entry.id}] exceeded the ${ENTRY_DEADLINE_MS / 1000}s entry deadline`);
+                    try {
+                        await withDeadline(captureEntry(), ENTRY_DEADLINE_MS, `[${entry.id}] exceeded the ${ENTRY_DEADLINE_MS / 1000}s entry deadline`);
+                    } catch (error) {
+                        if (!crashed(error)) throw error;
+                        log(`  ${entry.id} (${theme}): the page crashed; retrying once on a fresh page`);
+                        await withDeadline(page.close(), RECOVERY_MS, 'page.close() hung').catch(() => {});
+                        page = await newPage();
+                        await bootPage(page);
+                        await withDeadline(captureEntry(), ENTRY_DEADLINE_MS, `[${entry.id}] exceeded the ${ENTRY_DEADLINE_MS / 1000}s entry deadline`);
+                    }
                 } catch (error) {
                     // Keep going. A batch of twenty new entries with unverified selectors
                     // would otherwise take twenty CI runs to debug; recording the failure and
