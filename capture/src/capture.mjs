@@ -7,6 +7,7 @@ import path from 'node:path';
 import { applyInitScripts, contextOptions, ensureFreezeCss, ensureTheme, installRoutes, waitForBoot, waitForQuiescence } from './determinism.mjs';
 import { domHash } from './domhash.mjs';
 import { pngToWebp } from './encode.mjs';
+import { baseWorkspaces } from './workspace.mjs';
 
 /**
  * The output filename for an entry in a given theme.
@@ -72,6 +73,19 @@ async function captureStable(page, { attempts = 4, gapMs = 250, entryId }) {
 }
 
 /**
+ * Which console shell the release renders: 'canvas' (the window UI, Fleetbase v0.10.0 onwards:
+ * a dock, windows over a shared map, a taskbar) or 'classic' (the header and sidebar before it).
+ *
+ * Read from the booted page rather than from a version, because the shell belongs to the console
+ * and ember-ui, which /extensions.json does not list, and because v0.10.0 still ships the classic
+ * shell behind `?layout=classic`. An entry declares `shell: 'canvas'` or `shell: 'classic'` when
+ * it only makes sense in one; everything else is captured in both.
+ */
+export async function detectShell(page) {
+    return page.evaluate(() => (document.querySelector('.fb-canvas') ? 'canvas' : 'classic'));
+}
+
+/**
  * Capture every entry in every theme.
  *
  * @returns {Promise<Array<{id, file, theme, hash, bytes, url}>>}
@@ -80,6 +94,7 @@ export async function captureAll({ browser, manifest, ids, baseUrl, apiHost, tok
     const captured = [];
     const failures = [];
     const blocked = new Set();
+    let shell = null;
 
     await mkdir(outDir, { recursive: true });
 
@@ -94,6 +109,8 @@ export async function captureAll({ browser, manifest, ids, baseUrl, apiHost, tok
             // One place to build a page, because a page is disposable: after an entry fails
             // or hangs, the next entry gets a fresh one rather than inheriting a wedged
             // navigation or a half-open dialog.
+            // The taskbar's workspaces for the page's next load; each entry sets its own.
+            const workspaces = { current: baseWorkspaces() };
             const newPage = async () => {
                 const page = await context.newPage();
                 await installRoutes(page, {
@@ -101,6 +118,7 @@ export async function captureAll({ browser, manifest, ids, baseUrl, apiHost, tok
                     apiHost,
                     tileCache,
                     mapProvider,
+                    workspaces,
                     onBlocked: (url, reason) => blocked.add(`${reason}: ${url}`),
                 });
                 // Accept every dialog. The one that matters is beforeunload: an edit form the
@@ -123,6 +141,21 @@ export async function captureAll({ browser, manifest, ids, baseUrl, apiHost, tok
 
             let page = await newPage();
 
+            // Screens of a signed-out visitor (the sign-in page) get a context of their own, with
+            // no session: the capture's own would send /auth/login straight on to the console.
+            let anonymous = null;
+            const anonymousPage = async () => {
+                if (!anonymous) {
+                    const anonContext = await browser.newContext(contextOptions({ viewport: manifest.viewport, theme }));
+                    await applyInitScripts(anonContext, { token: null, theme, apiHost, userId: null });
+                    anonymous = { context: anonContext, workspaces: { current: baseWorkspaces() } };
+                }
+                const anonPage = await anonymous.context.newPage();
+                anonPage.on('dialog', (dialog) => dialog.accept().catch(() => {}));
+                await installRoutes(anonPage, { baseUrl, apiHost, tileCache, mapProvider, workspaces: anonymous.workspaces, onBlocked: (url, reason) => blocked.add(`${reason}: ${url}`) });
+                return anonPage;
+            };
+
             // Boot once against the console root before capturing anything. This pays for the
             // extension manager's lazy engine load, settles the session, and gives ensureTheme
             // a booted app to verify against — so a theme problem surfaces once here rather
@@ -135,7 +168,15 @@ export async function captureAll({ browser, manifest, ids, baseUrl, apiHost, tok
             const themeResult = await bootPage(page);
             log(`theme "${theme}" active${themeResult.repaired ? ' (repaired via persisted option)' : ''}`);
 
-            for (const entry of manifest.entries) {
+            if (!shell) {
+                shell = await detectShell(page);
+                log(`console shell: ${shell}`);
+                for (const entry of manifest.entries) {
+                    if (entry.shell && entry.shell !== shell) log(`  skipped ${entry.id}: for the ${entry.shell} shell`);
+                }
+            }
+
+            for (const entry of manifest.entries.filter((e) => !e.shell || e.shell === shell)) {
                 const url = urlFor(entry, ids);
                 const file = fileNameFor(manifest, entry, theme, mapProvider);
 
@@ -152,6 +193,11 @@ export async function captureAll({ browser, manifest, ids, baseUrl, apiHost, tok
                 };
 
                 const captureEntry = async () => {
+                    workspaces.current = typeof entry.workspace === 'function' ? entry.workspace(baseWorkspaces()) : baseWorkspaces();
+                    if (entry.anonymous) {
+                        await page.close().catch(() => {});
+                        page = await anonymousPage();
+                    }
                     if (entry.viewport) await page.setViewportSize(entry.viewport);
                     await page.goto(`${baseUrl}${url}`, { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT });
                     await waitForBoot(page);
@@ -176,6 +222,12 @@ export async function captureAll({ browser, manifest, ids, baseUrl, apiHost, tok
                     captured.push({ id: entry.id, file, theme, hash, bytes: webp.length, url, provider: mapProvider });
                     log(`captured ${file} (${(webp.length / 1024).toFixed(0)} KB) from ${url}`);
                     if (entry.viewport) await page.setViewportSize(manifest.viewport);
+                    if (entry.anonymous) {
+                        // Back to a signed-in page for the next entry.
+                        await page.close().catch(() => {});
+                        page = await newPage();
+                        await bootPage(page);
+                    }
                 };
 
                 try {
@@ -208,6 +260,7 @@ export async function captureAll({ browser, manifest, ids, baseUrl, apiHost, tok
                 }
             }
 
+            if (anonymous) await anonymous.context.close();
             await context.close();
         }
     } finally {

@@ -56,7 +56,8 @@ const TABLE = '.next-table-wrapper';
 // makes expectRows mean what it says.
 const TABLE_ROW = '.next-table-wrapper tbody tr:not(.next-table-empty-state-row)';
 // A Layout::Resource::Panel (detail/edit views) once it has slid open.
-const PANEL = '.next-content-overlay.is-open .next-content-overlay-panel';
+// In the window UI (v0.10.0) the same panel is a sheet (.fb-sheet) beside its list's window.
+const PANEL = '.next-content-overlay.is-open .next-content-overlay-panel, .fb-sheet';
 
 // A seeded service rate (NetworkSeeder::seedServiceRates), opened in its editor or details panel.
 const serviceRate = (name) => ({ resource: 'service-rates', query: name, match: { field: 'service_name', value: name } });
@@ -78,6 +79,16 @@ const rateDetails = (id, file, name) => ({
     extraSettleMs: 1500,
 });
 
+// Whether the page is the window UI (v0.10.0 onwards): its controls differ from the classic
+// shell's, so an entry for a screen both have picks its steps by this.
+const inCanvas = (page) => page.evaluate(() => Boolean(document.querySelector('.fb-canvas')));
+
+// The window UI's view switch (Map / Table / Board) is a radio group in the top bar.
+const pickView = async (page, name) => {
+    if (await inCanvas(page)) await page.getByRole('radio', { name }).first().click();
+    else await page.getByRole('button', { name }).first().click();
+};
+
 // The live map draws no service areas until "Show all Service Areas" is picked from the
 // toolbar panel; the first run of these entries showed menus and a feed over a bare map.
 const SERVICE_AREAS_BUTTON = '#map-toolbar-service-areas-button .ember-basic-dropdown-trigger, #map-toolbar-service-areas-button [role="button"]';
@@ -95,7 +106,24 @@ const openServiceAreasPanel = async (page) => {
     }
     throw new Error('the Service Areas toolbar panel did not open');
 };
+// The window UI's map controls sit on the right edge, named by aria-label.
+const mapControl = (page, name) => page.locator(`button.fleetops-map-control[aria-label="${name}"]`).first();
+const SERVICE_AREAS = ['Singapore Central', 'Singapore East', 'Singapore West'];
+// In the window UI the service areas are listed in the Layers panel, each hidden until its eye
+// is clicked; showing an area shows its zones too. Leaves the Layers panel open.
+const showServiceAreasCanvas = async (page) => {
+    await mapControl(page, 'Layers').click();
+    for (const name of SERVICE_AREAS) {
+        await page.locator(`.fleetops-layers-panel button[aria-label="Show ${name}"]`).click();
+    }
+    await page.waitForFunction(
+        () => [...document.querySelectorAll('.leaflet-overlay-pane path.leaflet-interactive')].filter((p) => p.style.display !== 'none').length >= 7,
+        null,
+        { timeout: 15000 }
+    );
+};
 const showServiceAreas = async (page) => {
+    if (await inCanvas(page)) return showServiceAreasCanvas(page);
     // The polygons are registered hidden as they load; "show all" only reveals layers that
     // already exist, so clicking before they arrive is a silent no-op (it was, in the second
     // run). Wait for all seven — three areas, four zones — then for one to be visible. They are
@@ -112,6 +140,14 @@ const showServiceAreas = async (page) => {
 
 // The live map's Service Areas toolbar panel, with one area's action submenu open.
 const openServiceAreaMenu = async (page, areaName) => {
+    if (await inCanvas(page)) {
+        await showServiceAreasCanvas(page);
+        // An area's actions button shows while its row is pointed at.
+        await page.locator('.fleetops-layers-panel-area-focus', { hasText: areaName }).first().hover();
+        await page.locator(`.fleetops-layers-panel button[aria-label="Actions for ${areaName}"]`).click();
+        await page.locator('.fleetops-service-areas-panel-menu').waitFor({ state: 'visible' });
+        return;
+    }
     await showServiceAreas(page);
     await openServiceAreasPanel(page);
     await page.locator('.ember-basic-dropdown-content .next-dd-item', { hasText: areaName }).first().click();
@@ -150,11 +186,13 @@ export default {
             url: '/fleet-ops',
             waitFor: '.leaflet-container',
             interact: async (page) => {
-                await page.locator('#map-toolbar-view-orders-button').click();
+                // The window UI's map controls: Active orders is the first, on the right edge.
+                if (await inCanvas(page)) await page.locator('button[aria-label="Active orders"]').first().click();
+                else await page.locator('#map-toolbar-view-orders-button').click();
             },
             // The Overlay puts `is-open` on its root and the caller's class on the inner
             // panel, so the two never sit on one element.
-            waitForAfterInteract: '.next-content-overlay.is-open .orders-panel',
+            waitForAfterInteract: '.next-content-overlay.is-open .orders-panel, .fleetops-active-orders-panel',
             // The live map is the one surface the engine can render with Google Maps; the
             // Google pass (scripts/capture.sh, with GOOGLE_MAPS_API_KEY) captures this entry
             // again as fleet-ops-live-orders-panel-google.
@@ -174,7 +212,26 @@ export default {
             // "Select Order Type" filter; with none chosen it shows the generic columns
             // (Created / Dispatched / Started / Completed) with every order in Created.
             interact: async (page) => {
-                await page.getByRole('button', { name: 'Board' }).first().click();
+                await pickView(page, 'Board');
+                if (await inCanvas(page)) {
+                    // The type filter is a chip in the context bar: "All types". Its menu is built
+                    // as the chip is drawn, and the board loads the order types only once it opens,
+                    // so a menu opened before they arrive holds "All types" alone: reopen until
+                    // the type is there.
+                    const trigger = page.locator('.fb-chip-menu .fb-chrome-menu-trigger', { hasText: 'All types' }).first();
+                    const option = page.locator('.fb-chrome-menu-panel .fb-chrome-menu-item', { hasText: 'Last-Mile Delivery' }).first();
+                    for (let attempt = 0; attempt < 6; attempt++) {
+                        await trigger.click();
+                        try {
+                            await option.waitFor({ state: 'visible', timeout: 2500 });
+                            await option.click();
+                            return;
+                        } catch {
+                            await page.keyboard.press('Escape');
+                        }
+                    }
+                    throw new Error('the board type menu never listed Last-Mile Delivery');
+                }
                 await page.locator('.order-board-type-filter').first().click();
                 await page.locator('.ember-power-select-option', { hasText: 'Last-Mile Delivery' }).first().click();
             },
@@ -198,7 +255,7 @@ export default {
             // The details panel is an Overlay that slides in once the order resolves; waiting
             // only for the map captured the route with no panel at all. Require the panel to
             // be open so a failed order load is a failed capture, not a wrong one.
-            waitFor: '.next-content-overlay.is-open .next-content-overlay-panel',
+            waitFor: '.next-content-overlay.is-open .next-content-overlay-panel, .fb-sheet',
             // Also captured on Google Maps (the details panel sits over the same live map).
             map: { settleTiles: true, google: {} },
             extraSettleMs: 3000,
@@ -214,7 +271,7 @@ export default {
             // switch views first. Map / Table / Board are the three toggles.
             waitFor: '.leaflet-container, main',
             interact: async (page) => {
-                await page.getByRole('button', { name: 'Table' }).first().click();
+                await pickView(page, 'Table');
             },
             waitForAfterInteract: TABLE,
             expectRows: { selector: TABLE_ROW, min: 7 },
@@ -245,12 +302,18 @@ export default {
             // attempt clicked a role=button named "Activity Flow" before selecting anything,
             // and timed out on a tab that was not there.
             interact: async (page) => {
-                await page.locator('.order-config-select-button').first().click();
-                await page.locator('a.next-dd-item', { hasText: 'Last-Mile Delivery' }).first().click();
-                await page
-                    .locator('.fleetops-pill-tabs .ui-tab', { hasText: /activity flow/i })
-                    .first()
-                    .click();
+                if (await inCanvas(page)) {
+                    // The window UI's order config page: configs listed on the left, tabs on top.
+                    await page.locator('.fleetops-oc-item', { hasText: 'Last-Mile Delivery' }).first().click();
+                    await page.locator('.fleetops-oc-tab', { hasText: 'Activity Flow' }).first().click();
+                } else {
+                    await page.locator('.order-config-select-button').first().click();
+                    await page.locator('a.next-dd-item', { hasText: 'Last-Mile Delivery' }).first().click();
+                    await page
+                        .locator('.fleetops-pill-tabs .ui-tab', { hasText: /activity flow/i })
+                        .first()
+                        .click();
+                }
                 // Fleet-Ops v0.7 rebuilt the editor (order-config-manager/activity-flow): it fits
                 // the whole flow to the screen when it renders, and its controls are in
                 // .oc-flow-zoom — in, out, fit. The v0.6 editor opened at scale 1 under
@@ -261,7 +324,7 @@ export default {
                 await fit.waitFor({ state: 'visible' });
                 await fit.click();
             },
-            waitForAfterInteract: '.fleetops-pill-tabs .ui-tab.active',
+            waitForAfterInteract: '.fleetops-pill-tabs .ui-tab.active, .fleetops-oc .oc-flow-zoom',
             extraSettleMs: 2500,
         },
         {
@@ -304,7 +367,8 @@ export default {
             waitFor: '.leaflet-container',
             interact: async (page) => {
                 await openServiceAreaMenu(page, 'Singapore Central');
-                await areaAction(page, 'Edit Boundaries: Singapore Central').click();
+                if (await inCanvas(page)) await page.locator('.fleetops-service-areas-panel-menu').getByText('Edit boundary').first().click();
+                else await areaAction(page, 'Edit Boundaries: Singapore Central').click();
             },
             waitForAfterInteract: '.leaflet-editing-icon',
             map: { settleTiles: true },
@@ -319,6 +383,14 @@ export default {
             waitFor: '.leaflet-container',
             interact: async (page) => {
                 await showServiceAreas(page);
+                if (await inCanvas(page)) {
+                    // The Scope panel holds the classic drawer's tabs; Geofences is in its overflow.
+                    await mapControl(page, 'Layers').click();
+                    await mapControl(page, 'Scope').click();
+                    await page.locator('.fleetops-scope-tabs [aria-label="More tabs"]').click();
+                    await page.locator('.tab-overflow-menu-item', { hasText: 'Geofences' }).first().click();
+                    return;
+                }
                 await page.locator('.notch').first().dblclick();
                 await page.getByRole('tab', { name: /geofences/i }).first().click();
             },
@@ -329,6 +401,7 @@ export default {
             // The drawer's open state is persisted (app cache); minimise it again so the
             // other live-map screens are unaffected.
             cleanup: async (page) => {
+                if (await inCanvas(page)) return;
                 await page.locator('.notch').first().dblclick();
             },
         },
@@ -457,7 +530,7 @@ export default {
             },
             url: ({ publicId }) => `/fleet-ops/manage/trailers/${publicId}`,
             // A Layout::Resource::Panel over the list, like the order details panel.
-            waitFor: '.next-content-overlay.is-open .next-content-overlay-panel',
+            waitFor: '.next-content-overlay.is-open .next-content-overlay-panel, .fb-sheet',
             extraSettleMs: 1500,
         },
         {
@@ -469,7 +542,7 @@ export default {
                 match: { field: 'code', value: 'TRL-01' },
             },
             url: ({ publicId }) => `/fleet-ops/manage/trailers/${publicId}/connections`,
-            waitFor: '.next-content-overlay.is-open .next-content-overlay-panel',
+            waitFor: '.next-content-overlay.is-open .next-content-overlay-panel, .fb-sheet',
             extraSettleMs: 1500,
         },
         {
@@ -481,7 +554,7 @@ export default {
                 match: { field: 'code', value: 'TRL-01' },
             },
             url: ({ publicId }) => `/fleet-ops/manage/trailers/${publicId}/equipment`,
-            waitFor: '.next-content-overlay.is-open .next-content-overlay-panel',
+            waitFor: '.next-content-overlay.is-open .next-content-overlay-panel, .fb-sheet',
             extraSettleMs: 1500,
         },
 
@@ -532,14 +605,19 @@ export default {
             file: 'fleet-ops-order-config-create',
             // operations/order-configurations/order-types: the New Order Config dialog.
             url: '/fleet-ops/order-config',
-            waitFor: '.order-config-select-button',
+            waitFor: '.order-config-select-button, .fleetops-oc-list',
             interact: async (page) => {
+                if (await inCanvas(page)) {
+                    // The + beside "Find a config"; its label is a tooltip, not an accessible name.
+                    await page.locator('.fleetops-oc-list-head button').first().click();
+                    return;
+                }
                 await page
                     .getByRole('button', { name: /new order config/i })
                     .first()
                     .click();
             },
-            waitForAfterInteract: '.modal-dialog, .modal, [role="dialog"]:not(.next-content-overlay)',
+            waitForAfterInteract: '.modal-dialog, .modal, .flb--modal.show, [role="dialog"]:not(.next-content-overlay)',
             extraSettleMs: 1000,
         },
         {
@@ -554,13 +632,21 @@ export default {
             // button on the page until that dropdown is open — the first attempt clicked a
             // button that does not exist and timed out.
             interact: async (page) => {
+                if (await inCanvas(page)) {
+                    // The order sheet's own button, first in its header.
+                    await page.locator('.fb-sheet').getByRole('button', { name: /update activity/i }).first().click();
+                    return;
+                }
                 await page.locator('.next-content-overlay.is-open .ember-basic-dropdown-trigger').first().click();
                 await page
                     .getByText(/update activity/i)
                     .first()
                     .click();
             },
-            waitForAfterInteract: '.modal-dialog, .modal-content, .ember-modal-dialog, [role="dialog"]:not(.next-content-overlay)',
+            // The window UI opens it as a flyout beside the order sheet.
+            // waitForSelector waits on the first match, so the map's minimized drawer (a dialog
+            // too) is left out.
+            waitForAfterInteract: '.modal-dialog, .modal-content, .ember-modal-dialog, .fb-flyout, [role="dialog"]:not(.next-content-overlay):not(.fb-sheet):not(.next-drawer)',
             extraSettleMs: 1500,
         },
         {
@@ -581,9 +667,11 @@ export default {
             waitFor: '.leaflet-container',
             interact: async (page) => {
                 await showServiceAreas(page);
+                // The window UI's Layers panel, left open, lists the areas and their zones.
+                if (await inCanvas(page)) return;
                 await openServiceAreasPanel(page);
             },
-            waitForAfterInteract: '.ember-basic-dropdown-content',
+            waitForAfterInteract: '.ember-basic-dropdown-content, .fleetops-layers-panel',
             map: { settleTiles: true },
             extraSettleMs: 2000,
         },
@@ -666,6 +754,7 @@ export default {
             // is the honest picture until a provider is connected).
             url: '/fleet-ops/connectivity/fuel-integrations',
             waitFor: 'main',
+            expectRows: false,
             extraSettleMs: 1200,
         },
 
@@ -716,6 +805,44 @@ export default {
             waitFor: '.tp-root #tp-tracking-number',
             requires: { 'fleetops-engine': '>=0.6.72' },
             extraSettleMs: 1500,
+        },
+
+        // ── The window UI (canvas shell, v0.10.0 onwards) ────────────────────────────────
+        {
+            // Fleet-Ops' pages from its dock button, open over the dashboard: the menu every
+            // module has in the dock. ArrowRight on a dock button opens its menu without
+            // leaving the page, as a pointer resting on it does with "open on hover".
+            id: 'module-menu',
+            file: 'fleet-ops-module-menu',
+            shell: 'canvas',
+            url: '/',
+            waitFor: '.fb-dock [data-dock-item="fleet-ops"]',
+            interact: async (page) => {
+                await page.locator('.fb-dock [data-dock-item="fleet-ops"]').first().focus();
+                await page.keyboard.press('ArrowRight');
+            },
+            waitForAfterInteract: '.fb-dock-flyout:not([hidden]) .fb-dock-flyout-page',
+            extraSettleMs: 1200,
+        },
+        {
+            // Two pages side by side in one tab: Drivers, and Vehicles opened beside it from the
+            // context bar's Split (which asks for the page in the search palette).
+            id: 'drivers-vehicles-split',
+            file: 'fleet-ops-drivers-list-split',
+            shell: 'canvas',
+            url: '/fleet-ops/manage/drivers',
+            waitFor: TABLE,
+            interact: async (page) => {
+                await page.locator('.fb-context-bar-split').first().click();
+                await page.locator('.fb-command-palette-input').fill('Vehicles');
+                await page.locator('.fb-command-palette [role="option"], .fb-command-palette li', { hasText: 'Vehicles' }).first().waitFor({ state: 'visible' });
+                await page.keyboard.press('Enter');
+            },
+            waitForAfterInteract: '.fb-canvas.is-split .fb-split-pane',
+            expectRows: { selector: TABLE_ROW, min: 30 },
+            // The window UI's live map backdrop: captured again over Google Maps in the Google pass.
+            map: { google: { waitFor: '.google-live-map-container .gm-style' } },
+            extraSettleMs: 2500,
         },
     ],
 };

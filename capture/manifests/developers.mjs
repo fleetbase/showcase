@@ -7,8 +7,8 @@
 
 const TABLE = '.next-table-wrapper';
 const TABLE_ROW = '.next-table-wrapper tbody tr:not(.next-table-empty-state-row)';
-const PANEL_OR_MAIN = '.next-content-overlay.is-open .next-content-overlay-panel, main';
-const DIALOG = '.modal-dialog, .modal-content, .ember-modal-dialog, [role="dialog"]:not(.next-content-overlay), .next-content-overlay.is-open .next-content-overlay-panel';
+const PANEL_OR_MAIN = '.next-content-overlay.is-open .next-content-overlay-panel, .fb-sheet, main';
+const DIALOG = '.modal-dialog, .modal-content, .ember-modal-dialog, [role="dialog"]:not(.next-content-overlay), .next-content-overlay.is-open .next-content-overlay-panel, .fb-sheet';
 
 const clickNew = async (page) => {
     await page

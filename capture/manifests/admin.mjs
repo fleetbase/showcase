@@ -9,8 +9,9 @@
 // Almost no fixtures: these are configuration forms. The driver and mailer variants are the
 // same form with a different value chosen in its <Select>, which is a native <select>.
 
-const TABLE = '.next-table-wrapper';
-const TABLE_ROW = '.next-table-wrapper tbody tr:not(.next-table-empty-state-row)';
+// The window UI's admin lists are console-admin tables rather than next-table.
+const TABLE = '.next-table-wrapper, .console-admin-table-wrap';
+const TABLE_ROW = '.next-table-wrapper tbody tr:not(.next-table-empty-state-row), .console-admin-table tbody tr';
 const FORM = 'main .container, main form, main';
 
 const choose = (value) => async (page) => {
@@ -65,7 +66,20 @@ export default {
         { id: 'oauth', file: 'admin-oauth-settings', url: '/admin/oauth-settings', waitFor: FORM, extraSettleMs: 1200 },
         // Fleet-Ops v0.6.72: the instance-wide generic tracking page, an item in the Fleet-Ops
         // Config panel (admin panel items route as /admin/<panel>?view=<item>).
-        { id: 'tracking-page', file: 'admin-tracking-page-settings', url: '/admin/fleet-ops?view=tracking-page', waitFor: '#admin-tracking-page-name', requires: { 'fleetops-engine': '>=0.6.72' }, extraSettleMs: 1500 },
+        { id: 'tracking-page', file: 'admin-tracking-page-settings', shell: 'classic', url: '/admin/fleet-ops?view=tracking-page', waitFor: '#admin-tracking-page-name', requires: { 'fleetops-engine': '>=0.6.72' }, extraSettleMs: 1500 },
+        // From v0.10.0 the tracking page's settings are a section of Platform → Branding.
+        {
+            id: 'canvas-tracking-page',
+            file: 'admin-tracking-page-settings',
+            shell: 'canvas',
+            url: '/admin/branding',
+            waitFor: '#admin-tracking-page-name',
+            interact: async (page) => {
+                await page.locator('#admin-tracking-page-name').scrollIntoViewIfNeeded();
+            },
+            requires: { 'fleetops-engine': '>=0.6.72' },
+            extraSettleMs: 1500,
+        },
         {
             id: 'organizations',
             file: 'admin-organizations-list',

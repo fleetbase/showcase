@@ -33,6 +33,7 @@ const AREAS = [
     ['fleet-ops', 'Fleet-Ops'],
     ['storefront', 'Storefront'],
     ['ledger', 'Ledger'],
+    ['pallet', 'Pallet'],
     ['iam', 'IAM'],
     ['developers', 'Developers'],
     ['general', 'General'],

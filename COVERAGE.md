@@ -152,7 +152,7 @@ Which pages on fleetbase.io show the Navigator images:
 | `navigator-app/navigator-app-orders-screen.webp` | 1 | Mobile app (React Native) — a separate simulator pipeline, not console capture. |
 | `navigator-app/navigator-app-start-route-navigation.webp` | 1 | Mobile app (React Native) — a separate simulator pipeline, not console capture. |
 | `navigator-app/navigator-app-waypoint-activity-updated.webp` | 1 | Mobile app (React Native) — a separate simulator pipeline, not console capture. |
-| `pallet/pallet-dashboard-beta.webp` | 1 | Pallet is a commercial extension, not in the published OSS images. |
+| `pallet/pallet-dashboard-beta.webp` | 1 | From v0.10.0 Pallet ships in the OSS images and `capture/manifests/pallet.mjs` generates `pallet/pallet-dashboard.webp`: repoint the reference. |
 | `storefront-app/oli-max/oli-max-account-screen.webp` | 1 | Mobile app (React Native) — a separate simulator pipeline, not console capture. |
 | `storefront-app/oli-max/oli-max-checkout-screen.webp` | 1 | Mobile app (React Native) — a separate simulator pipeline, not console capture. |
 | `storefront-app/oli-max/oli-max-food-truck-screen-2.webp` | 1 | Mobile app (React Native) — a separate simulator pipeline, not console capture. |

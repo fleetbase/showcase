@@ -88,12 +88,13 @@ test('surfaces a transport error with the url', async () => {
 test('resolveAll only touches entries that declare a resolve block', async () => {
     stubFetch(() => ({ json: { data: [{ name: 'Amara Chen', public_id: 'driver_abc123' }] } }));
 
-    const ids = await resolveAll(API, [
+    const { ids, failures } = await resolveAll(API, [
         { id: 'drivers-list', url: '/fleet-ops/manage/drivers' },
         { id: 'driver-details', resolve: SPEC, url: ({ publicId }) => `/x/${publicId}` },
     ]);
 
     assert.deepEqual(ids, { 'driver-details': 'driver_abc123' });
+    assert.deepEqual(failures, {});
 });
 
 test('assertFixturesAgree passes when the seeder and the resolver agree', () => {

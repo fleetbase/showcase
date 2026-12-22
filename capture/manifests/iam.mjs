@@ -71,7 +71,7 @@ export default {
             interact: async (page) => {
                 await page.getByRole('button', { name: button }).first().click();
             },
-            waitForAfterInteract: '.modal-dialog, .modal-content, .ember-modal-dialog, [role="dialog"]:not(.next-content-overlay), .next-content-overlay.is-open .next-content-overlay-panel',
+            waitForAfterInteract: '.modal-dialog, .modal-content, .ember-modal-dialog, [role="dialog"]:not(.next-content-overlay), .next-content-overlay.is-open .next-content-overlay-panel, .fb-sheet',
             extraSettleMs: 1000,
         })),
     ],

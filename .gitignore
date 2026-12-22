@@ -9,3 +9,6 @@ capture/.cache/
 # The Passenger capture: fixtures read from the stack, and the trip the driver actor is on.
 .passenger-fixtures.json
 .passenger-ride.json
+
+# The Navigator capture's fixtures, read from the stack the same way.
+.navigator-fixtures.json

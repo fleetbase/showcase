@@ -14,8 +14,8 @@
 const TABLE = '.next-table-wrapper';
 const TABLE_ROW = '.next-table-wrapper tbody tr:not(.next-table-empty-state-row)';
 const MAIN = 'main';
-const FORM = '.next-content-overlay.is-open .next-content-overlay-panel, .modal-dialog, .modal-content, .ember-modal-dialog, [role="dialog"]:not(.next-content-overlay)';
-const PANEL_OR_MAIN = '.next-content-overlay.is-open .next-content-overlay-panel, main';
+const FORM = '.next-content-overlay.is-open .next-content-overlay-panel, .fb-sheet, .modal-dialog, .modal-content, .ember-modal-dialog, [role="dialog"]:not(.next-content-overlay)';
+const PANEL_OR_MAIN = '.next-content-overlay.is-open .next-content-overlay-panel, .fb-sheet, main';
 
 const page = (id, file, url, extra = {}) => ({ id, file, url, waitFor: MAIN, extraSettleMs: 2000, ...extra });
 const click = (name) => async (p) => {
@@ -69,7 +69,7 @@ const LEGACY = [
             interact: async (p) => {
                 await p.locator('.storefront-product-card__quick-actions a[aria-label="Edit Orchard Fruit Box"]').first().click();
             },
-            waitForAfterInteract: '.next-content-overlay.is-open .next-content-overlay-panel',
+            waitForAfterInteract: '.next-content-overlay.is-open .next-content-overlay-panel, .fb-sheet',
             extraSettleMs: 2000,
         },
         {
@@ -143,7 +143,7 @@ const LEGACY = [
 // Store context is the default (the console opens on the store); a URL under
 // /storefront/networks/<id> switches the console to that network, menu and all. Detail ids come
 // from StorefrontSeeder::v0425Fixtures (`fromSeed`).
-const OVERLAY = '.next-content-overlay.is-open .next-content-overlay-panel';
+const OVERLAY = '.next-content-overlay.is-open .next-content-overlay-panel, .fb-sheet';
 const NETWORK_PAGE = '[data-test-storefront-network-page], [data-test-network-overview]';
 const seeded = (id, file, url, extra = {}) => ({ id, file, fromSeed: true, url, waitFor: MAIN, extraSettleMs: 2000, ...extra });
 const network = (path) => ({ publicId }) => `/storefront/networks/${publicId}${path}`;
@@ -159,14 +159,18 @@ const V0425 = [
         id: 'v-context-switcher',
         file: 'storefront-switcher-menu',
         url: '/storefront',
-        waitFor: '[data-test-store-selector-trigger]',
+        // The window UI keeps the trigger in the DOM but hidden: the switcher is the store's
+        // crumb in the context bar.
+        waitFor: '[data-test-store-selector-trigger]:visible, .fb-context-bar .fb-crumb-menu .fb-chrome-menu-trigger',
         interact: async (p) => {
-            await p.locator('[data-test-store-selector-trigger]').first().click();
+            const crumb = p.locator('.fb-context-bar .fb-crumb-menu .fb-chrome-menu-trigger');
+            if (await crumb.count()) await crumb.first().click();
+            else await p.locator('[data-test-store-selector-trigger]').first().click();
         },
-        waitForAfterInteract: '.storefront-switcher-menu',
+        waitForAfterInteract: '.storefront-switcher-menu, .fb-crumb-menu.is-open .fb-chrome-menu-panel',
         extraSettleMs: 1200,
     },
-    page('v-orders', 'storefront-orders-list', '/storefront/orders', { waitFor: '[data-test-orders-card]', extraSettleMs: 2000 }),
+    page('v-orders', 'storefront-orders-list', '/storefront/orders', { waitFor: '[data-test-orders-card], .fb-window tbody tr', extraSettleMs: 2000 }),
     seeded('v-order-details', 'storefront-order-details', ({ publicId }) => `/storefront/orders/${publicId}`, { id: 'order-details', waitFor: OVERLAY }),
     page('v-order-create', 'storefront-order-create', '/storefront/orders/new', { waitFor: OVERLAY, extraSettleMs: 2000 }),
     page('v-products', 'storefront-products-list', '/storefront/products', { extraSettleMs: 2500 }),
@@ -174,17 +178,20 @@ const V0425 = [
     seeded('v-product-edit', 'storefront-product-edit', ({ publicId }) => `/storefront/products/${publicId}`, { id: 'product-details', waitFor: OVERLAY }),
     page('v-catalogs', 'storefront-catalogs-list', '/storefront/catalogs', { waitFor: '[data-test-catalogs-header], main' }),
     seeded('v-catalog-edit', 'storefront-catalog-edit', ({ publicId }) => `/storefront/catalogs/${publicId}`, { id: 'catalog-editor', waitFor: '[data-test-catalog-editor]' }),
-    page('v-customers', 'storefront-customers-list', '/storefront/customers', { waitFor: '[data-test-customers-card]' }),
+    page('v-customers', 'storefront-customers-list', '/storefront/customers', { waitFor: '[data-test-customers-card], .fb-window tbody tr' }),
     seeded('v-customer-details', 'storefront-customer-details', ({ publicId }) => `/storefront/customers/${publicId}`, { id: 'customer-details', waitFor: OVERLAY }),
-    page('v-food-trucks', 'storefront-food-trucks-list', '/storefront/food-trucks', { waitFor: '[data-test-trucks-header]', extraSettleMs: 2500 }),
+    page('v-food-trucks', 'storefront-food-trucks-list', '/storefront/food-trucks', { waitFor: '[data-test-trucks-header], [data-test-trucks-view-toggle]', extraSettleMs: 2500 }),
     {
         // The trucks page's Map button: trucks with a reported position on a map.
         id: 'v-food-trucks-map',
         file: 'storefront-food-trucks-map',
         url: '/storefront/food-trucks',
-        waitFor: '[data-test-trucks-map]',
+        waitFor: '[data-test-trucks-map], [data-test-trucks-view-toggle]',
         interact: async (p) => {
-            await p.locator('[data-test-trucks-map]').first().click();
+            // v0.10.0: Map is an option of the window's view switch.
+            const button = p.locator('[data-test-trucks-map]');
+            if (await button.count()) await button.first().click();
+            else await p.getByRole('radio', { name: 'Map' }).first().click();
         },
         waitForAfterInteract: '[data-test-trucks-map-view]',
         map: { settleTiles: true },
@@ -196,7 +203,7 @@ const V0425 = [
     page('v-redemptions', 'storefront-redemptions-list', '/storefront/promotions/redemptions', { waitFor: '[data-test-promotions-header]', extraSettleMs: 1500 }),
     page('v-push-notifications', 'storefront-push-notifications', '/storefront/promotions/push-notifications'),
     page('v-settings', 'storefront-settings', '/storefront/settings', { waitFor: '[data-test-settings-shell], [data-test-settings-header], main' }),
-    page('v-settings-api', 'storefront-settings-api', '/storefront/settings/api', { waitFor: '[data-test-settings-shell]' }),
+    page('v-settings-api', 'storefront-settings-api', '/storefront/settings/api', { waitFor: '[data-test-settings-shell], [data-test-settings-api]' }),
     page('v-settings-locations', 'storefront-store-locations-list', '/storefront/settings/locations', { waitFor: '[data-test-settings-shell]' }),
     page('v-settings-gateways', 'storefront-payment-gateways-list', '/storefront/settings/gateways', { waitFor: '[data-test-settings-shell]' }),
     page('v-settings-notifications', 'storefront-notification-settings', '/storefront/settings/notifications', { waitFor: '[data-test-settings-shell]' }),

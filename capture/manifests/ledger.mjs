@@ -9,8 +9,8 @@
 const TABLE = '.next-table-wrapper';
 const TABLE_ROW = '.next-table-wrapper tbody tr:not(.next-table-empty-state-row)';
 const MAIN = 'main';
-const PANEL_OR_MAIN = '.next-content-overlay.is-open .next-content-overlay-panel, main';
-const DIALOG = '.modal-dialog, .modal-content, .ember-modal-dialog, [role="dialog"]:not(.next-content-overlay), .next-content-overlay.is-open .next-content-overlay-panel';
+const PANEL_OR_MAIN = '.next-content-overlay.is-open .next-content-overlay-panel, .fb-sheet, main';
+const DIALOG = '.flb--modal.show, .modal-dialog, .modal-content, .ember-modal-dialog, [role="dialog"]:not(.next-content-overlay), .next-content-overlay.is-open .next-content-overlay-panel, .fb-sheet';
 
 const list = (id, file, url, min) => ({ id, file, url, waitFor: TABLE, expectRows: { selector: TABLE_ROW, min }, extraSettleMs: 1000 });
 const page = (id, file, url) => ({ id, file, url, waitFor: MAIN, extraSettleMs: 2000 });
@@ -68,7 +68,8 @@ export default {
             interact: async (page) => {
                 // Icon-only buttons in the panel header (label shows as a tooltip): Add Funds
                 // is the primary one, Transfer the default one, Freeze the danger one.
-                await page.locator('.next-content-overlay.is-open .resource-panel-header button.btn-primary').first().click();
+                // The window UI's record sheet carries the same three buttons.
+                await page.locator('.next-content-overlay.is-open .resource-panel-header button.btn-primary, .fb-sheet button.btn-primary').first().click();
             },
             waitForAfterInteract: DIALOG,
             extraSettleMs: 1000,
@@ -80,7 +81,7 @@ export default {
             url: ({ publicId }) => `/ledger/payments/wallets/${publicId}`,
             waitFor: PANEL_OR_MAIN,
             interact: async (page) => {
-                await page.locator('.next-content-overlay.is-open .resource-panel-header button.btn-default').first().click();
+                await page.locator('.next-content-overlay.is-open .resource-panel-header button.btn-default, .fb-sheet button.btn-default').first().click();
             },
             waitForAfterInteract: DIALOG,
             extraSettleMs: 1000,
