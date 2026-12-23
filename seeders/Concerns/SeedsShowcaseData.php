@@ -346,11 +346,15 @@ trait SeedsShowcaseData
         $table = $model->getTable();
         $query = $modelClass::query();
 
+        $hasKey = Schema::hasColumn($table, '_key');
         if (Schema::hasColumn($table, 'meta')) {
-            return $query->where('meta->seed', $this->seedName());
+            // Either: a table can have both and its rows carry only the key (tracking_statuses,
+            // whose rows a reseed then left behind to collide with).
+            return $query->where(fn ($q) => $q->where('meta->seed', $this->seedName())
+                ->when($hasKey, fn ($q) => $q->orWhere('_key', 'like', $this->seedName() . ':%')));
         }
 
-        if (Schema::hasColumn($table, '_key')) {
+        if ($hasKey) {
             return $query->where('_key', 'like', $this->seedName() . ':%');
         }
 

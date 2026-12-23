@@ -1,0 +1,31 @@
+name: Capture Tests
+
+# The capture pipeline's unit tests: manifests (ids, file names, shells, gating), the
+# determinism helpers, the resolver and the workspace fixture. They need no Fleetbase stack
+# and no browser, so they run on every pull request and push to main.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: capture
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: capture/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm test

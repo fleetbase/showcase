@@ -14,8 +14,8 @@
 const TABLE = '.next-table-wrapper';
 const TABLE_ROW = '.next-table-wrapper tbody tr:not(.next-table-empty-state-row)';
 const MAIN = 'main';
-const FORM = '.next-content-overlay.is-open .next-content-overlay-panel, .modal-dialog, .modal-content, .ember-modal-dialog, [role="dialog"]:not(.next-content-overlay)';
-const PANEL_OR_MAIN = '.next-content-overlay.is-open .next-content-overlay-panel, main';
+const FORM = '.next-content-overlay.is-open .next-content-overlay-panel, .fb-sheet, .modal-dialog, .modal-content, .ember-modal-dialog, [role="dialog"]:not(.next-content-overlay)';
+const PANEL_OR_MAIN = '.next-content-overlay.is-open .next-content-overlay-panel, .fb-sheet, main';
 
 const page = (id, file, url, extra = {}) => ({ id, file, url, waitFor: MAIN, extraSettleMs: 2000, ...extra });
 const click = (name) => async (p) => {
@@ -69,7 +69,7 @@ const LEGACY = [
             interact: async (p) => {
                 await p.locator('.storefront-product-card__quick-actions a[aria-label="Edit Orchard Fruit Box"]').first().click();
             },
-            waitForAfterInteract: '.next-content-overlay.is-open .next-content-overlay-panel',
+            waitForAfterInteract: '.next-content-overlay.is-open .next-content-overlay-panel, .fb-sheet',
             extraSettleMs: 2000,
         },
         {
@@ -143,10 +143,14 @@ const LEGACY = [
 // Store context is the default (the console opens on the store); a URL under
 // /storefront/networks/<id> switches the console to that network, menu and all. Detail ids come
 // from StorefrontSeeder::v0425Fixtures (`fromSeed`).
-const OVERLAY = '.next-content-overlay.is-open .next-content-overlay-panel';
+const OVERLAY = '.next-content-overlay.is-open .next-content-overlay-panel, .fb-sheet';
 const NETWORK_PAGE = '[data-test-storefront-network-page], [data-test-network-overview]';
 const seeded = (id, file, url, extra = {}) => ({ id, file, fromSeed: true, url, waitFor: MAIN, extraSettleMs: 2000, ...extra });
 const network = (path) => ({ publicId }) => `/storefront/networks/${publicId}${path}`;
+// A network's pages take the place of the networks list in its window; opened cold they would sit
+// in a window of their own on half the screen.
+const NETWORKS = '/storefront/networks';
+const inNetwork = (id, file, url, extra = {}) => seeded(id, file, url, { over: NETWORKS, ...extra });
 const tab = (hook) => async (p) => {
     await p.locator(`[data-test-status-tab="${hook}"]`).first().click();
 };
@@ -159,32 +163,39 @@ const V0425 = [
         id: 'v-context-switcher',
         file: 'storefront-switcher-menu',
         url: '/storefront',
-        waitFor: '[data-test-store-selector-trigger]',
+        // The window UI keeps the trigger in the DOM but hidden: the switcher is the store's
+        // crumb in the context bar.
+        waitFor: '[data-test-store-selector-trigger]:visible, .fb-context-bar .fb-crumb-menu .fb-chrome-menu-trigger',
         interact: async (p) => {
-            await p.locator('[data-test-store-selector-trigger]').first().click();
+            const crumb = p.locator('.fb-context-bar .fb-crumb-menu .fb-chrome-menu-trigger');
+            if (await crumb.count()) await crumb.first().click();
+            else await p.locator('[data-test-store-selector-trigger]').first().click();
         },
-        waitForAfterInteract: '.storefront-switcher-menu',
+        waitForAfterInteract: '.storefront-switcher-menu, .fb-crumb-menu.is-open .fb-chrome-menu-panel',
         extraSettleMs: 1200,
     },
-    page('v-orders', 'storefront-orders-list', '/storefront/orders', { waitFor: '[data-test-orders-card]', extraSettleMs: 2000 }),
-    seeded('v-order-details', 'storefront-order-details', ({ publicId }) => `/storefront/orders/${publicId}`, { id: 'order-details', waitFor: OVERLAY }),
-    page('v-order-create', 'storefront-order-create', '/storefront/orders/new', { waitFor: OVERLAY, extraSettleMs: 2000 }),
+    page('v-orders', 'storefront-orders-list', '/storefront/orders', { waitFor: '[data-test-orders-card], .fb-window tbody tr', extraSettleMs: 2000 }),
+    seeded('v-order-details', 'storefront-order-details', ({ publicId }) => `/storefront/orders/${publicId}`, { over: '/storefront/orders', id: 'order-details', waitFor: OVERLAY }),
+    page('v-order-create', 'storefront-order-create', '/storefront/orders/new', { over: '/storefront/orders', waitFor: OVERLAY, extraSettleMs: 2000 }),
     page('v-products', 'storefront-products-list', '/storefront/products', { extraSettleMs: 2500 }),
-    page('v-product-create', 'storefront-product-create', '/storefront/products/new', { waitFor: OVERLAY, extraSettleMs: 1500 }),
-    seeded('v-product-edit', 'storefront-product-edit', ({ publicId }) => `/storefront/products/${publicId}`, { id: 'product-details', waitFor: OVERLAY }),
+    page('v-product-create', 'storefront-product-create', '/storefront/products/new', { over: '/storefront/products', waitFor: OVERLAY, extraSettleMs: 1500 }),
+    seeded('v-product-edit', 'storefront-product-edit', ({ publicId }) => `/storefront/products/${publicId}`, { over: '/storefront/products', id: 'product-details', waitFor: OVERLAY }),
     page('v-catalogs', 'storefront-catalogs-list', '/storefront/catalogs', { waitFor: '[data-test-catalogs-header], main' }),
-    seeded('v-catalog-edit', 'storefront-catalog-edit', ({ publicId }) => `/storefront/catalogs/${publicId}`, { id: 'catalog-editor', waitFor: '[data-test-catalog-editor]' }),
-    page('v-customers', 'storefront-customers-list', '/storefront/customers', { waitFor: '[data-test-customers-card]' }),
-    seeded('v-customer-details', 'storefront-customer-details', ({ publicId }) => `/storefront/customers/${publicId}`, { id: 'customer-details', waitFor: OVERLAY }),
-    page('v-food-trucks', 'storefront-food-trucks-list', '/storefront/food-trucks', { waitFor: '[data-test-trucks-header]', extraSettleMs: 2500 }),
+    seeded('v-catalog-edit', 'storefront-catalog-edit', ({ publicId }) => `/storefront/catalogs/${publicId}`, { over: '/storefront/catalogs', id: 'catalog-editor', waitFor: '[data-test-catalog-editor]' }),
+    page('v-customers', 'storefront-customers-list', '/storefront/customers', { waitFor: '[data-test-customers-card], .fb-window tbody tr' }),
+    seeded('v-customer-details', 'storefront-customer-details', ({ publicId }) => `/storefront/customers/${publicId}`, { over: '/storefront/customers', id: 'customer-details', waitFor: OVERLAY }),
+    page('v-food-trucks', 'storefront-food-trucks-list', '/storefront/food-trucks', { waitFor: '[data-test-trucks-header], [data-test-truck-vehicle-cell]', extraSettleMs: 2500 }),
     {
         // The trucks page's Map button: trucks with a reported position on a map.
         id: 'v-food-trucks-map',
         file: 'storefront-food-trucks-map',
         url: '/storefront/food-trucks',
-        waitFor: '[data-test-trucks-map]',
+        waitFor: '[data-test-trucks-map], [data-test-truck-vehicle-cell]',
         interact: async (p) => {
-            await p.locator('[data-test-trucks-map]').first().click();
+            // v0.10.0: Map is an option of the window's view switch.
+            const button = p.locator('[data-test-trucks-map]');
+            if (await button.count()) await button.first().click();
+            else await p.getByRole('radio', { name: 'Map' }).first().click();
         },
         waitForAfterInteract: '[data-test-trucks-map-view]',
         map: { settleTiles: true },
@@ -196,38 +207,44 @@ const V0425 = [
     page('v-redemptions', 'storefront-redemptions-list', '/storefront/promotions/redemptions', { waitFor: '[data-test-promotions-header]', extraSettleMs: 1500 }),
     page('v-push-notifications', 'storefront-push-notifications', '/storefront/promotions/push-notifications'),
     page('v-settings', 'storefront-settings', '/storefront/settings', { waitFor: '[data-test-settings-shell], [data-test-settings-header], main' }),
-    page('v-settings-api', 'storefront-settings-api', '/storefront/settings/api', { waitFor: '[data-test-settings-shell]' }),
-    page('v-settings-locations', 'storefront-store-locations-list', '/storefront/settings/locations', { waitFor: '[data-test-settings-shell]' }),
-    page('v-settings-gateways', 'storefront-payment-gateways-list', '/storefront/settings/gateways', { waitFor: '[data-test-settings-shell]' }),
-    page('v-settings-notifications', 'storefront-notification-settings', '/storefront/settings/notifications', { waitFor: '[data-test-settings-shell]' }),
+    page('v-settings-api', 'storefront-settings-api', '/storefront/settings/api', { waitFor: '[data-test-settings-shell], [data-test-settings-api]' }),
+    page('v-settings-locations', 'storefront-store-locations-list', '/storefront/settings/locations', { waitFor: '[data-test-settings-shell], [data-test-settings-locations]' }),
+    page('v-settings-gateways', 'storefront-payment-gateways-list', '/storefront/settings/gateways', { waitFor: '[data-test-settings-shell], [data-test-settings-gateways]' }),
+    page('v-settings-notifications', 'storefront-notification-settings', '/storefront/settings/notifications', { waitFor: '[data-test-settings-shell], [data-test-settings-notifications]' }),
 
     // ── Network context ────────────────────────────────────────────────────────────────────────
     page('v-networks', 'storefront-networks-list', '/storefront/networks'),
-    seeded('network-overview', 'storefront-network-details', network(''), { waitFor: '[data-test-network-overview]', extraSettleMs: 2500 }),
-    seeded('network-stores', 'storefront-network-stores-list', network('/stores'), { waitFor: NETWORK_PAGE }),
-    seeded('network-stores-approval', 'storefront-network-stores-list-pending', network('/stores'), {
-        waitFor: '[data-test-status-tab="approval"]',
-        interact: tab('approval'),
-        waitForAfterInteract: '[data-test-status-tab="approval"][aria-selected="true"]',
+    inNetwork('network-overview', 'storefront-network-details', network(''), { waitFor: '[data-test-network-overview]', extraSettleMs: 2500 }),
+    inNetwork('network-stores', 'storefront-network-stores-list', network('/stores'), { waitFor: NETWORK_PAGE }),
+    inNetwork('network-stores-approval', 'storefront-network-stores-list-pending', network('/stores'), {
+        waitFor: '[data-test-status-tab="approval"], [data-test-store-filters]',
+        interact: async (p) => {
+            if (await p.locator('[data-test-status-tab="approval"]').count()) return tab('approval')(p);
+            // v0.10.0: the status tabs became the Filters menu's Status group.
+            await p.locator('[data-test-store-filters]').first().click();
+            await p.locator('.next-dd-item', { hasText: 'Awaiting approval' }).first().click();
+            await p.keyboard.press('Escape');
+        },
+        waitForAfterInteract: '[data-test-status-tab="approval"][aria-selected="true"], [data-test-storefront-network-page] tbody tr',
     }),
-    seeded('network-stores-invite', 'storefront-network-invite-stores', network('/stores'), {
+    inNetwork('network-stores-invite', 'storefront-network-invite-stores', network('/stores'), {
         waitFor: NETWORK_PAGE,
         interact: async (p) => {
             await p.getByRole('button', { name: /invite stores/i }).first().click();
         },
         waitForAfterInteract: '[data-test-invite-panel]',
     }),
-    seeded('network-store-details', 'storefront-network-store-details', ({ publicId }) => `/storefront/networks/${publicId}`, { waitFor: '[data-test-network-store], [data-test-network-store-header]' }),
-    seeded('network-orders', 'storefront-network-orders-list', network('/orders'), { waitFor: '[data-test-network-orders-card]' }),
-    seeded('network-order-create', 'storefront-network-order-create', network('/orders/new'), { waitFor: OVERLAY }),
-    seeded('network-trucks', 'storefront-network-trucks-list', network('/trucks'), { waitFor: '[data-test-trucks-header]' }),
-    seeded('network-customers', 'storefront-network-customers-list', network('/customers'), { waitFor: '[data-test-network-customers-card]' }),
-    seeded('network-categories', 'storefront-network-categories-list', network('/categories'), { waitFor: '[data-test-network-categories-card]' }),
-    seeded('network-promotions', 'storefront-network-promotions-list', network('/promotions'), { waitFor: '[data-test-promotions-header]' }),
-    seeded('network-campaigns', 'storefront-network-campaigns-list', network('/promotions/campaigns'), { waitFor: '[data-test-promotions-header]' }),
-    seeded('network-segments', 'storefront-network-segments-list', network('/promotions/segments'), { waitFor: '[data-test-promotions-header]' }),
-    seeded('network-redemptions', 'storefront-network-redemptions-list', network('/promotions/redemptions'), { waitFor: '[data-test-promotions-header]' }),
-    seeded('network-settings', 'storefront-network-settings', network('/settings'), { waitFor: '[data-test-network-settings-shell], [data-test-network-settings]' }),
+    inNetwork('network-store-details', 'storefront-network-store-details', ({ publicId }) => `/storefront/networks/${publicId}`, { waitFor: '[data-test-network-store], [data-test-network-store-header]' }),
+    inNetwork('network-orders', 'storefront-network-orders-list', network('/orders'), { waitFor: '[data-test-network-orders-card], [data-test-order-filters]' }),
+    inNetwork('network-order-create', 'storefront-network-order-create', network('/orders/new'), { over: [NETWORKS, network('/orders')], waitFor: OVERLAY }),
+    inNetwork('network-trucks', 'storefront-network-trucks-list', network('/trucks'), { waitFor: '[data-test-trucks-header], [data-test-truck-vehicle-cell]' }),
+    inNetwork('network-customers', 'storefront-network-customers-list', network('/customers'), { waitFor: '[data-test-network-customers-card], [data-test-storefront-network-page] tbody tr' }),
+    inNetwork('network-categories', 'storefront-network-categories-list', network('/categories'), { waitFor: '[data-test-network-categories-card], [data-test-storefront-network-page] tbody tr' }),
+    inNetwork('network-promotions', 'storefront-network-promotions-list', network('/promotions'), { waitFor: '[data-test-promotions-header]' }),
+    inNetwork('network-campaigns', 'storefront-network-campaigns-list', network('/promotions/campaigns'), { waitFor: '[data-test-promotions-header]' }),
+    inNetwork('network-segments', 'storefront-network-segments-list', network('/promotions/segments'), { waitFor: '[data-test-promotions-header]' }),
+    inNetwork('network-redemptions', 'storefront-network-redemptions-list', network('/promotions/redemptions'), { waitFor: '[data-test-promotions-header]' }),
+    inNetwork('network-settings', 'storefront-network-settings', network('/settings'), { waitFor: '[data-test-network-settings-shell], [data-test-network-settings]' }),
 ].map(from0425);
 
 export default {

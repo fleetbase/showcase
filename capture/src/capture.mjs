@@ -4,9 +4,10 @@
 
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { applyInitScripts, contextOptions, ensureFreezeCss, ensureTheme, installRoutes, waitForBoot, waitForQuiescence } from './determinism.mjs';
+import { FROZEN_TIME, applyInitScripts, contextOptions, ensureFreezeCss, ensureTheme, installRoutes, waitForBoot, waitForQuiescence } from './determinism.mjs';
 import { domHash } from './domhash.mjs';
 import { pngToWebp } from './encode.mjs';
+import { baseWorkspaces, openInApp, snappedWindows } from './workspace.mjs';
 
 /**
  * The output filename for an entry in a given theme.
@@ -47,6 +48,15 @@ function urlFor(entry, ids) {
 }
 
 /**
+ * The pages an entry's own page opens over, in order, each a path (`entry.over`). Only the window
+ * UI has windows to put them in; before it an entry is loaded directly, as it always was.
+ */
+export function stepsBefore(entry, ids, shell) {
+    if (!entry.over || shell !== 'canvas') return [];
+    return [entry.over].flat().map((step) => (typeof step === 'function' ? step({ ids, publicId: ids[entry.id] }) : step));
+}
+
+/**
  * Screenshot until two consecutive captures agree.
  *
  * This is the cheapest possible insurance against a settle condition that is subtly wrong.
@@ -72,6 +82,19 @@ async function captureStable(page, { attempts = 4, gapMs = 250, entryId }) {
 }
 
 /**
+ * Which console shell the release renders: 'canvas' (the window UI, Fleetbase v0.10.0 onwards:
+ * a dock, windows over a shared map, a taskbar) or 'classic' (the header and sidebar before it).
+ *
+ * Read from the booted page rather than from a version, because the shell belongs to the console
+ * and ember-ui, which /extensions.json does not list, and because v0.10.0 still ships the classic
+ * shell behind `?layout=classic`. An entry declares `shell: 'canvas'` or `shell: 'classic'` when
+ * it only makes sense in one; everything else is captured in both.
+ */
+export async function detectShell(page) {
+    return page.evaluate(() => (document.querySelector('.fb-canvas') ? 'canvas' : 'classic'));
+}
+
+/**
  * Capture every entry in every theme.
  *
  * @returns {Promise<Array<{id, file, theme, hash, bytes, url}>>}
@@ -80,6 +103,7 @@ export async function captureAll({ browser, manifest, ids, baseUrl, apiHost, tok
     const captured = [];
     const failures = [];
     const blocked = new Set();
+    let shell = null;
 
     await mkdir(outDir, { recursive: true });
 
@@ -94,6 +118,8 @@ export async function captureAll({ browser, manifest, ids, baseUrl, apiHost, tok
             // One place to build a page, because a page is disposable: after an entry fails
             // or hangs, the next entry gets a fresh one rather than inheriting a wedged
             // navigation or a half-open dialog.
+            // The taskbar's workspaces for the page's next load; each entry sets its own.
+            const workspaces = { current: baseWorkspaces() };
             const newPage = async () => {
                 const page = await context.newPage();
                 await installRoutes(page, {
@@ -101,6 +127,7 @@ export async function captureAll({ browser, manifest, ids, baseUrl, apiHost, tok
                     apiHost,
                     tileCache,
                     mapProvider,
+                    workspaces,
                     onBlocked: (url, reason) => blocked.add(`${reason}: ${url}`),
                 });
                 // Accept every dialog. The one that matters is beforeunload: an edit form the
@@ -123,6 +150,21 @@ export async function captureAll({ browser, manifest, ids, baseUrl, apiHost, tok
 
             let page = await newPage();
 
+            // Screens of a signed-out visitor (the sign-in page) get a context of their own, with
+            // no session: the capture's own would send /auth/login straight on to the console.
+            let anonymous = null;
+            const anonymousPage = async () => {
+                if (!anonymous) {
+                    const anonContext = await browser.newContext(contextOptions({ viewport: manifest.viewport, theme }));
+                    await applyInitScripts(anonContext, { token: null, theme, apiHost, userId: null });
+                    anonymous = { context: anonContext, workspaces: { current: baseWorkspaces() } };
+                }
+                const anonPage = await anonymous.context.newPage();
+                anonPage.on('dialog', (dialog) => dialog.accept().catch(() => {}));
+                await installRoutes(anonPage, { baseUrl, apiHost, tileCache, mapProvider, workspaces: anonymous.workspaces, onBlocked: (url, reason) => blocked.add(`${reason}: ${url}`) });
+                return anonPage;
+            };
+
             // Boot once against the console root before capturing anything. This pays for the
             // extension manager's lazy engine load, settles the session, and gives ensureTheme
             // a booted app to verify against — so a theme problem surfaces once here rather
@@ -135,7 +177,15 @@ export async function captureAll({ browser, manifest, ids, baseUrl, apiHost, tok
             const themeResult = await bootPage(page);
             log(`theme "${theme}" active${themeResult.repaired ? ' (repaired via persisted option)' : ''}`);
 
-            for (const entry of manifest.entries) {
+            if (!shell) {
+                shell = await detectShell(page);
+                log(`console shell: ${shell}`);
+                for (const entry of manifest.entries) {
+                    if (entry.shell && entry.shell !== shell) log(`  skipped ${entry.id}: for the ${entry.shell} shell`);
+                }
+            }
+
+            for (const entry of manifest.entries.filter((e) => !e.shell || e.shell === shell)) {
                 const url = urlFor(entry, ids);
                 const file = fileNameFor(manifest, entry, theme, mapProvider);
 
@@ -152,11 +202,31 @@ export async function captureAll({ browser, manifest, ids, baseUrl, apiHost, tok
                 };
 
                 const captureEntry = async () => {
+                    workspaces.current = typeof entry.workspace === 'function' ? entry.workspace(baseWorkspaces()) : baseWorkspaces();
+                    if (entry.anonymous) {
+                        await page.close().catch(() => {});
+                        page = await anonymousPage();
+                    }
                     if (entry.viewport) await page.setViewportSize(entry.viewport);
-                    await page.goto(`${baseUrl}${url}`, { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT });
+                    // The page's clock starts at FROZEN_TIME and runs on, and one page serves every
+                    // entry: minutes into a run a "now" line stood at 08:03, later the slower the
+                    // machine. Each screen starts at the same instant instead.
+                    await page.clock.setSystemTime(FROZEN_TIME);
+                    // A record is loaded over its list, as a click on its row opens it. Loaded from
+                    // its own URL it gets a window of its own on the left half of the screen.
+                    const [first, ...rest] = [...stepsBefore(entry, ids, shell), url];
+                    await page.goto(`${baseUrl}${first}`, { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT });
                     await waitForBoot(page);
+                    for (const step of rest) await openInApp(page, step);
                     if (await ensureFreezeCss(page)) log(`  freeze stylesheet was missing on ${url}; injected late`);
                     await waitForQuiescence(page, entry, { mapProvider });
+
+                    // Half a screen of window beside half a screen of nothing is never the picture
+                    // wanted, so it fails here instead of being published.
+                    const snapped = entry.snapped ? [] : await snappedWindows(page);
+                    if (snapped.length > 0) {
+                        throw new Error(`[${entry.id}] its window is snapped to ${snapped.join(', ')}, leaving the rest of the screen empty; open it over its list (\`over\`), or set \`snapped: true\` if that is the picture`);
+                    }
 
                     const png = await captureStable(page, { entryId: `${entry.id}/${theme}` });
                     const hash = await domHash(page);
@@ -176,10 +246,29 @@ export async function captureAll({ browser, manifest, ids, baseUrl, apiHost, tok
                     captured.push({ id: entry.id, file, theme, hash, bytes: webp.length, url, provider: mapProvider });
                     log(`captured ${file} (${(webp.length / 1024).toFixed(0)} KB) from ${url}`);
                     if (entry.viewport) await page.setViewportSize(manifest.viewport);
+                    if (entry.anonymous) {
+                        // Back to a signed-in page for the next entry.
+                        await page.close().catch(() => {});
+                        page = await newPage();
+                        await bootPage(page);
+                    }
                 };
 
+                // A renderer that crashes ("Target crashed") says nothing about the entry — the
+                // tab ran out of memory, typically on a long run under emulation — so such an
+                // entry gets one more go on a fresh page before it counts as failed.
+                const crashed = (error) => /Target crashed|Page crashed|Target page, context or browser has been closed/i.test(error?.message ?? '');
                 try {
-                    await withDeadline(captureEntry(), ENTRY_DEADLINE_MS, `[${entry.id}] exceeded the ${ENTRY_DEADLINE_MS / 1000}s entry deadline`);
+                    try {
+                        await withDeadline(captureEntry(), ENTRY_DEADLINE_MS, `[${entry.id}] exceeded the ${ENTRY_DEADLINE_MS / 1000}s entry deadline`);
+                    } catch (error) {
+                        if (!crashed(error)) throw error;
+                        log(`  ${entry.id} (${theme}): the page crashed; retrying once on a fresh page`);
+                        await withDeadline(page.close(), RECOVERY_MS, 'page.close() hung').catch(() => {});
+                        page = await newPage();
+                        await bootPage(page);
+                        await withDeadline(captureEntry(), ENTRY_DEADLINE_MS, `[${entry.id}] exceeded the ${ENTRY_DEADLINE_MS / 1000}s entry deadline`);
+                    }
                 } catch (error) {
                     // Keep going. A batch of twenty new entries with unverified selectors
                     // would otherwise take twenty CI runs to debug; recording the failure and
@@ -208,6 +297,7 @@ export async function captureAll({ browser, manifest, ids, baseUrl, apiHost, tok
                 }
             }
 
+            if (anonymous) await anonymous.context.close();
             await context.close();
         }
     } finally {

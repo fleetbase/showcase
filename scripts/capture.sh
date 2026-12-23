@@ -4,8 +4,8 @@
 #   SHOWCASE_PASSWORD='...' ./scripts/capture.sh iam
 #   SHOWCASE_PASSWORD='...' ./scripts/capture.sh            # every manifest
 #   CAPTURE_MODE=native SHOWCASE_PASSWORD='...' ./scripts/capture.sh iam   # fast local iteration
-#   CAPTURE_MODE=native CAPTURE_ONLY=order-config-activity-flow SHOWCASE_PASSWORD='...' ./scripts/capture.sh fleet-ops
-#                                                                            # just those entries
+#   CAPTURE_ONLY=scheduler,tracking-page SHOWCASE_PASSWORD='...' ./scripts/capture.sh fleet-ops
+#                                    # just those entries, into the area's existing output
 #
 # The ordering is the whole point of this wrapper:
 #
@@ -96,6 +96,30 @@ fi
 
 SEEDED_FIXTURES="$(cat .seeded-fixtures.json 2>/dev/null || true)"
 
+# Freeze the API's clock at the browser's (capture/src/determinism.mjs FROZEN_TIME, the same
+# instant) for the length of the capture; see docker/api/clock.php. Octane's workers read the
+# file as they start, so they are reloaded each way. A stack started before the clock mount
+# existed has no prepend and the file changes nothing: recreate it with scripts/up.sh.
+SERVER_CLOCK='2026-01-20T08:00:00+08:00'
+set_server_clock() {
+    local at="$1"
+    if [[ -n "$at" ]]; then
+        docker compose exec -T application sh -c "printf '%s' '${at}' > /fleetbase/api/storage/app/.showcase-clock"
+    else
+        docker compose exec -T application rm -f /fleetbase/api/storage/app/.showcase-clock
+    fi
+    docker compose exec -T application php artisan octane:reload >/dev/null
+    # A reload is graceful: give the workers a moment to come back before the next request.
+    sleep 3
+}
+restore_clock() {
+    set_server_clock '' >/dev/null 2>&1 || true
+}
+
+echo "==> Freezing the API clock at ${SERVER_CLOCK}"
+set_server_clock "$SERVER_CLOCK"
+trap restore_clock EXIT
+
 # The Google Maps pass runs only with a key, which up.sh carried into .env. Without one the
 # Leaflet captures are the whole output, which is the default and the deterministic one.
 GOOGLE_MAPS_API_KEY="${GOOGLE_MAPS_API_KEY:-$(grep '^GOOGLE_MAPS_API_KEY=' .env 2>/dev/null | cut -d= -f2- || true)}"
@@ -159,11 +183,12 @@ capture_area() {
 
     echo
     echo "==> Capturing ${area} (${provider})"
-    if [[ "$provider" == "leaflet" ]]; then
+    if [[ "$provider" == "leaflet" && -z "${CAPTURE_ONLY:-}" ]]; then
         # Clear the area's output first. Without this, a file from an entry that has since been
         # removed from the manifest survives in out/ and compare.mjs would happily stage it —
         # the pull request then updates a screenshot nothing captures any more. The Google pass
-        # writes into the same directory afterwards, so only the first pass clears it.
+        # writes into the same directory afterwards, so only the first pass clears it. A run of
+        # some entries (CAPTURE_ONLY) replaces theirs and keeps the rest.
         rm -rf "capture/out/${area}"
     fi
 
@@ -194,12 +219,14 @@ capture_area() {
         -e "PLAYWRIGHT_IMAGE_TAG=${IMAGE_TAG}" \
         -e BASE_URL=http://proxy \
         -e API_HOST=http://proxy \
+        -e ROUTING_FALLBACK=http://osrm.example.com \
         -e "SHOWCASE_TOKEN=${TOKEN}" \
         -e "SEEDED_FIXTURES=${SEEDED_FIXTURES}" \
         -e "CAPTURE_DEBUG=${CAPTURE_DEBUG:-}" \
         -e "MANIFEST=${manifest}" \
         -e "AREA=${area}" \
         -e "MAP_PROVIDER=${provider}" \
+        -e "ONLY=${CAPTURE_ONLY:-}" \
         "$IMAGE" \
         bash -c '
             set -euo pipefail
@@ -210,7 +237,7 @@ capture_area() {
                 npm ci --no-audit --no-fund >/dev/null
                 echo "$want" > node_modules/.lock-sha256
             fi
-            node bin/capture.mjs --manifest "$MANIFEST" --out "./out/$AREA" --map-provider "$MAP_PROVIDER"
+            node bin/capture.mjs --manifest "$MANIFEST" --out "./out/$AREA" --map-provider "$MAP_PROVIDER" ${ONLY:+--only "$ONLY"}
         '
 }
 
@@ -222,10 +249,10 @@ for area in "${AREAS[@]}"; do
         # Admin screens need a system admin. Restore on any exit: an owner left as admin would
         # put the admin console's extra navigation into every later area's screenshots.
         set_user_type admin
-        trap 'set_user_type user >/dev/null 2>&1 || true' EXIT
+        trap 'set_user_type user >/dev/null 2>&1 || true; restore_clock' EXIT
         capture_area "$area" leaflet || FAILED_AREAS+=("$area")
         set_user_type user
-        trap - EXIT
+        trap restore_clock EXIT
         continue
     fi
     capture_area "$area" leaflet || FAILED_AREAS+=("$area")
@@ -237,12 +264,12 @@ if [[ -n "$GOOGLE_MAPS_API_KEY" ]]; then
     set_map_provider google
     # Restore Leaflet whatever happens below: a stack left on Google would make the next
     # Leaflet run capture Google tiles under Leaflet file names.
-    trap 'set_map_provider leaflet >/dev/null 2>&1 || true' EXIT
+    trap 'set_map_provider leaflet >/dev/null 2>&1 || true; restore_clock' EXIT
     for area in "${AREAS[@]}"; do
         capture_area "$area" google || FAILED_AREAS+=("${area} (google)")
     done
     set_map_provider leaflet
-    trap - EXIT
+    trap restore_clock EXIT
 else
     echo
     echo "    (no GOOGLE_MAPS_API_KEY — Google Maps pass skipped)"

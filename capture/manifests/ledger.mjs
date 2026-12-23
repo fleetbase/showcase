@@ -9,8 +9,8 @@
 const TABLE = '.next-table-wrapper';
 const TABLE_ROW = '.next-table-wrapper tbody tr:not(.next-table-empty-state-row)';
 const MAIN = 'main';
-const PANEL_OR_MAIN = '.next-content-overlay.is-open .next-content-overlay-panel, main';
-const DIALOG = '.modal-dialog, .modal-content, .ember-modal-dialog, [role="dialog"]:not(.next-content-overlay), .next-content-overlay.is-open .next-content-overlay-panel';
+const SHEET = '.next-content-overlay.is-open .next-content-overlay-panel, .fb-sheet';
+const DIALOG = '.flb--modal.show, .modal-dialog, .modal-content, .ember-modal-dialog, [role="dialog"]:not(.next-content-overlay), .next-content-overlay.is-open .next-content-overlay-panel, .fb-sheet';
 
 const list = (id, file, url, min) => ({ id, file, url, waitFor: TABLE, expectRows: { selector: TABLE_ROW, min }, extraSettleMs: 1000 });
 const page = (id, file, url) => ({ id, file, url, waitFor: MAIN, extraSettleMs: 2000 });
@@ -42,8 +42,9 @@ export default {
             id: 'invoice-details',
             file: 'ledger-invoice-details',
             fromSeed: true,
+            over: '/ledger/billing/invoices',
             url: ({ publicId }) => `/ledger/billing/invoices/${publicId}`,
-            waitFor: PANEL_OR_MAIN,
+            waitFor: SHEET,
             extraSettleMs: 1500,
         },
         page('invoice-templates', 'ledger-invoice-templates-list', '/ledger/billing/invoice-templates'),
@@ -55,20 +56,23 @@ export default {
             id: 'wallet-details',
             file: 'ledger-wallet-details',
             fromSeed: true,
+            over: '/ledger/payments/wallets',
             url: ({ publicId }) => `/ledger/payments/wallets/${publicId}`,
-            waitFor: PANEL_OR_MAIN,
+            waitFor: SHEET,
             extraSettleMs: 1500,
         },
         {
             id: 'wallet-add-funds',
             file: 'ledger-wallet-add-funds',
             fromSeed: true,
+            over: '/ledger/payments/wallets',
             url: ({ publicId }) => `/ledger/payments/wallets/${publicId}`,
-            waitFor: PANEL_OR_MAIN,
+            waitFor: SHEET,
             interact: async (page) => {
                 // Icon-only buttons in the panel header (label shows as a tooltip): Add Funds
                 // is the primary one, Transfer the default one, Freeze the danger one.
-                await page.locator('.next-content-overlay.is-open .resource-panel-header button.btn-primary').first().click();
+                // The window UI's record sheet carries the same three buttons.
+                await page.locator('.next-content-overlay.is-open .resource-panel-header button.btn-primary, .fb-sheet button.btn-primary').first().click();
             },
             waitForAfterInteract: DIALOG,
             extraSettleMs: 1000,
@@ -77,10 +81,11 @@ export default {
             id: 'wallet-transfer-funds',
             file: 'ledger-wallet-transfer-funds',
             fromSeed: true,
+            over: '/ledger/payments/wallets',
             url: ({ publicId }) => `/ledger/payments/wallets/${publicId}`,
-            waitFor: PANEL_OR_MAIN,
+            waitFor: SHEET,
             interact: async (page) => {
-                await page.locator('.next-content-overlay.is-open .resource-panel-header button.btn-default').first().click();
+                await page.locator('.next-content-overlay.is-open .resource-panel-header button.btn-default, .fb-sheet button.btn-default').first().click();
             },
             waitForAfterInteract: DIALOG,
             extraSettleMs: 1000,
@@ -90,8 +95,10 @@ export default {
             id: 'gateway-details',
             file: 'ledger-payment-gateway-details',
             fromSeed: true,
+            // A page rather than a sheet: it takes the list's place in the window.
+            over: '/ledger/payments/gateways',
             url: ({ publicId }) => `/ledger/payments/gateways/${publicId}`,
-            waitFor: PANEL_OR_MAIN,
+            waitFor: 'text=Provider Status',
             extraSettleMs: 1500,
         },
 

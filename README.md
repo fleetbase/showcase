@@ -105,7 +105,7 @@ inside, 6 of 8 files were byte-identical across two runs; with this order, 8 of 
 
 | Workflow | What it does | Trigger |
 | --- | --- | --- |
-| [Console Screenshots](.github/workflows/screenshots.yml) | Captures the console areas you choose (`iam`, `fleet-ops`, `admin`, `general`, `developers`, `ledger`, `extensions`, `storefront`) and uploads them as an artifact. | Fleetbase release (`repository_dispatch: fleetbase-release`) or by hand |
+| [Console Screenshots](.github/workflows/screenshots.yml) | Captures the console areas you choose (`iam`, `fleet-ops`, `admin`, `general`, `developers`, `ledger`, `pallet`, `extensions`, `storefront`) and uploads them as an artifact. | Fleetbase release (`repository_dispatch: fleetbase-release`) or by hand |
 | [Storefront app screenshots](.github/workflows/storefront-app-screenshots.yml) | Captures the Storefront app on iOS and Android, per edition, in dark and light, and uploads a review gallery. | Storefront app release (`repository_dispatch: storefront-app-release`) or by hand |
 | [Passenger app screenshots](.github/workflows/passenger-app-screenshots.yml) | Captures the Passenger app on iOS and Android through a whole trip, in dark and light, and uploads a review gallery. | By hand (`repository_dispatch: passenger-app-release` once passenger-app sends it) |
 | [Navigator app screenshots](.github/workflows/navigator-app-screenshots.yml) | Captures the Navigator driver app (v3) on iOS and Android through a seeded driver's day, in dark and light, and uploads a review gallery. | By hand (`repository_dispatch: navigator-app-release` once navigator-app sends it) |
@@ -159,14 +159,55 @@ plain `tbody tr` selector matches it, and an `expectRows` check of `min: 1` woul
 table with no data. The manifests' `TABLE_ROW` excludes it. That is the difference between
 "the seeder failed" and "we published a picture of an empty state".
 
+**5. Two shells, one set of file names.** v0.10.0 replaced the console's sidebar layout with
+the window UI: a dock of modules, windows over a shared live map, a taskbar of workspace tabs,
+record sheets and flyouts. The capture detects which shell booted (`.fb-canvas` is the window
+UI) and runs only the entries meant for it: an entry with `shell: 'classic'` or
+`shell: 'canvas'` runs on that shell alone, one without runs on both and picks its steps with
+`inCanvas(page)`. A screen both shells have keeps one file name, so a v0.10 run replaces the
+old picture rather than adding a second one. The taskbar's workspaces are answered from a
+fixture (`capture/src/workspace.mjs`) and never written back, so every screen shows the same
+tabs whatever ran before it.
+
+**6. The API's clock is frozen too, but only during the capture.** The browser runs at the
+fixture date (2026-01-20 08:00 in Singapore), and a lot of what the console shows is worked out
+by the API from its own "now": how many days late a purchase order is, which lots have expired,
+an order's "Done by", a dashboard's last-seven-days chart. Left on the real clock those read
+"332 days late" and an empty chart, and change on every run. `scripts/capture.sh` writes the
+fixture instant to `storage/app/.showcase-clock` and reloads Octane; `docker/api/clock.php`,
+prepended to every PHP script in the API container, then pins Carbon's "now" to it. The file is
+removed when the capture ends, so provisioning and seeding run on the real clock.
+
+**7. Records open over their list.** In the window UI a record loaded from its own URL gets a
+window of its own on the left half of the screen, with nothing beside it. An entry's `over`
+names the page to load first (`over: '/ledger/billing/invoices'`, or several in order); the
+record is then opened inside the running console and lands as a sheet over the table, as a click
+on its row does. A window that does not fill the screen fails the entry, unless the entry says
+`snapped: true` because that is the picture (the Orchestrator docked beside the map).
+
+## Capturing a release that is not published yet
+
+`SKIP_PULL=1` makes `scripts/up.sh` use local images for `RELEASE_TAG` instead of pulling
+them (the proxy, registry stand-in, socket, cache and database are still pulled). Build
+`fleetbase/fleetbase-console:<tag>` and `fleetbase/fleetbase-api:<tag>` from the release
+branch first, then:
+
+```bash
+SKIP_PULL=1 RELEASE_TAG=v0.10.0-preview ./scripts/up.sh
+```
+
+CI never does this: the workflow always boots published release tags.
+
 ## Repository layout
 
 | Path | What |
 | --- | --- |
 | `docker-compose.yml` | The stack. Every image is pinned to `${RELEASE_TAG}`; nothing is built. |
 | `docker/caddy/Caddyfile` | The single-origin proxy and its ordered path map. |
+| `docker/api/` | The API's capture-time clock: `clock.php`, prepended by `showcase-clock.ini`. See surprise 6. |
 | `docker/registry/server.mjs` | A stand-in for the Registry Service, which the Extensions screens read from. See [Extensions](#extensions). |
-| `scripts/` | `up` → `provision` → `seed` → `capture`, plus `assert-routes` and `freeze-timestamps`. |
+| `docker/routing/server.mjs` | A stand-in for an OSRM server, answering the API from recorded road routes. See [Road routes](#road-routes). |
+| `scripts/` | `up` → `provision` → `seed` → `capture`, plus `assert-routes`, `freeze-timestamps` and `record-routes`. |
 | `scripts/mobile/` | The mobile app captures: tunnel, fixtures, app `.env`, build and Maestro run, for Storefront, (`passenger-*`) Passenger, whose driver actor is `passenger-driver.py`, and (`navigator-*`) Navigator. |
 | `seeders/` | The demo data, bind-mounted into the API container as `Database\Seeders\Showcase\`. |
 | `capture/` | The Playwright capture package, its manifests (one per console area), the compare and the galleries. |
@@ -191,6 +232,32 @@ its rows `fleetops-testing` and be purged by Fleet-Ops' own seeder.
 There is no Faker: the published API image is installed `--no-dev`, and fixed values are what
 determinism wants anyway. The people and companies in the seed data are fictional; the
 places are real Singapore locations.
+
+## Road routes
+
+Fleet-Ops gets route lines from a routing engine, and none works without a key or a server of
+your own: a new organization is on Fleetbase's hosted Valhalla, which refuses a request without
+a key, and the API will not send its traffic to the public OSRM demo server. Without an engine
+the order details draw no route, and the tracking page joins the stops with straight lines.
+
+So the seeded organization uses OSRM, and the `routing` service answers for one:
+
+| Piece | What it does |
+| --- | --- |
+| `seeders/FleetOps/data/routes.json` | One OSRM answer per leg between seeded coordinates, fetched once (© OpenStreetMap contributors, ODbL). |
+| `docker/routing/server.mjs` | The API's `OSRM_HOST` (`osrm.example.com` in the stack, the name the Routing settings print). Serves routes and tables from that file, never from the network. |
+| `seeders/FleetOps/Concerns/DrivesRecordedRoads.php` | Lets the seeders put drivers on those roads and plan the day with their durations. |
+| `capture/src/tiles.mjs` | Answers the browser's own OSRM requests from the capture's cache. |
+
+One leg missing is enough to turn every line straight: Fleet-Ops stops asking an engine that
+failed for two minutes. After changing seeded coordinates or adding stops, reseed (it warns
+about missing legs), then:
+
+```bash
+./scripts/record-routes.sh
+```
+
+with no arguments it records what the stand-in was asked for and lacked.
 
 ## Extensions
 
@@ -320,9 +387,13 @@ showcase organization's map provider to Google, captures every manifest entry th
 
 What to know before enabling it:
 
-- Only the live map (orders index, order details, the drawer's position listing) switches
-  providers. Geofence and service-area editors, place pickers and the tracking page are
-  Leaflet-only in the engine, so there is nothing to capture for them.
+- Only the live map (orders index, order details, the drawer's position listing and, from
+  v0.10.0, the window UI's map backdrop behind Fleet-Ops windows) switches providers.
+  Geofence and service-area editors, place pickers and the tracking page are Leaflet-only in
+  the engine, so there is nothing to capture for them. The map follows the console theme, so
+  the pass yields dark and light variants like every other entry.
+- In CI the key is only handed to the run when the repository variable `GOOGLE_MAPS_PASS` is
+  `"true"`; set both the `GOOGLE_MAPS_API_KEY` secret and that variable to turn the pass on.
 - Restrict the key by HTTP referrer to `http://proxy/*` (the capture container) and
   `http://localhost/*` (a laptop). The key is never written into the image set; the console
   fetches it from the API at runtime.

@@ -19,6 +19,8 @@
 // Selectors are classes, never data-test-* attributes: the published console is a production
 // build, and those are stripped from it.
 
+import { createHash } from 'node:crypto';
+
 const GRID = '.card-grid-container';
 const DIALOG = '.modal-dialog, .modal-content, .ember-modal-dialog, [role="dialog"]:not(.next-content-overlay)';
 
@@ -30,7 +32,9 @@ const from030 = (entry) => ({ ...entry, requires: { 'registry-bridge-engine': '>
 /** An extension as a card (the default view) or as a list row. */
 const LISTING = '.rb-grid .rb-tile, .rb-list .rb-row';
 /** A row of Installed or Purchased. */
-const LIBRARY_ROW = '.rb-lib-list .rb-lib-row';
+// From Fleetbase v0.10.0 the library is a table (.rb-table) rather than a list.
+const LIBRARY = '.rb-lib-list, .rb-page .rb-table';
+const LIBRARY_ROW = '.rb-lib-list .rb-lib-row, .rb-page .rb-table .rb-lib-row';
 /**
  * A button that can be pressed: Get, Buy or Update. Every button turns secondary and disabled
  * when the instance is not registered or the API cannot tell that an extension will load, so a
@@ -38,9 +42,23 @@ const LIBRARY_ROW = '.rb-lib-list .rb-lib-row';
  */
 const ACTION = '.rb-install-btn.is-primary';
 const EXTENSION_PAGE = '.rb-extension-page .rb-extension-head';
+// From Fleetbase v0.10.0 a card opens the extension in a sheet over the page it is on.
+const EXTENSION_SHEET = '.rb-extension-sheet .rb-detail-head';
+/** The extension's own Get, Buy or Update button. */
+const PAGE_ACTION = `.rb-extension-actions ${ACTION}, .rb-extension-sheet .rb-detail-actions ${ACTION}`;
 
-/** One extension's page, by slug: the catalogue's slugs are fixed, so no id has to be resolved. */
-const extensionPage = (id, file, slug, extra = {}) => ({ id, file, url: `/extensions/extension/${slug}`, waitFor: EXTENSION_PAGE, extraSettleMs: 1500, ...extra });
+/** The id the stand-in registry gives an extension (publicId in docker/registry/server.mjs). */
+export const extensionId = (slug) => `ext_${createHash('sha1').update(`showcase:extension:${slug}`).digest('hex').slice(0, 10)}`;
+
+/**
+ * One extension, by slug: the catalogue's slugs are fixed, so no id has to be resolved. A page of
+ * its own in the classic shell; the sheet over Discover in the window UI, as a click on its card (the store
+ * opens it from `extension_id`, as it does after a reload).
+ */
+const extensionPage = (id, file, slug, extra = {}) => [
+    { id: `${id}-page`, file, shell: 'classic', url: `/extensions/extension/${slug}`, waitFor: EXTENSION_PAGE, extraSettleMs: 1500, ...extra },
+    { id, file, shell: 'canvas', url: `/extensions?extension_id=${extensionId(slug)}`, waitFor: EXTENSION_SHEET, extraSettleMs: 2000, ...extra },
+];
 
 /** Stop when the page does not say `text`: the screenshot would show a different state than its name. */
 const expectText = (text) => async (page) => {
@@ -57,6 +75,7 @@ const STORE = [
         // afterwards or every later screen would be a list too.
         id: 'category',
         file: 'extensions-category-list',
+        over: '/extensions',
         url: '/extensions/telematics',
         waitFor: '.rb-category-head',
         interact: async (page) => {
@@ -77,38 +96,47 @@ const STORE = [
     // screenshots, so this is the fullest page: Open, the screenshots, what you get.
     extensionPage('extension-details', 'extensions-extension-details', 'flespi', { expectRows: { selector: '.rb-shots img', min: 3 } }),
     // Free and not installed: the page a customer installs from.
-    extensionPage('extension-install', 'extensions-install', 'shopify', { expectRows: { selector: `.rb-extension-actions ${ACTION}`, min: 1 }, interact: expectText(/^\s*Get\b/) }),
+    extensionPage('extension-install', 'extensions-install', 'shopify', { expectRows: { selector: PAGE_ACTION, min: 1 }, interact: expectText(/^\s*Get\b/) }),
     // Paid and not bought: the Buy button with its price.
-    extensionPage('extension-paid', 'extensions-extension-details-paid', 'billing', { expectRows: { selector: `.rb-extension-actions ${ACTION}`, min: 1 }, interact: expectText(/Buy\s*·/) }),
+    extensionPage('extension-paid', 'extensions-extension-details-paid', 'billing', { expectRows: { selector: PAGE_ACTION, min: 1 }, interact: expectText(/Buy\s*·/) }),
     // Its newest release needs a newer Fleetbase than any release this stack can run, so the
     // page explains why it cannot be installed yet.
     extensionPage('extension-blocked', 'extensions-extension-details-blocked', 'cold-chain-monitor', { interact: expectText("Can't install yet") }),
-    {
-        // The What's new tab of an extension with an update waiting: release notes and versions.
-        ...extensionPage('extension-whats-new', 'extensions-extension-whats-new', 'lalamove'),
+    // The What's new tab of an extension with an update waiting: release notes and versions.
+    extensionPage('extension-whats-new', 'extensions-extension-whats-new', 'lalamove', {
         interact: async (page) => {
-            await page.locator('.rb-tab', { hasText: /what.s new/i }).click();
+            await page.locator('.rb-tab, .rb-detail-tab', { hasText: /what.s new/i }).first().click();
         },
         waitForAfterInteract: '.rb-version-list',
-    },
+    }),
 
-    { id: 'installed-list', file: 'extensions-installed-list', url: '/extensions/installed', waitFor: '.rb-lib-list', expectRows: { selector: LIBRARY_ROW, min: 5 }, extraSettleMs: 2000 },
+    { id: 'installed-list', file: 'extensions-installed-list', url: '/extensions/installed', waitFor: LIBRARY, expectRows: { selector: LIBRARY_ROW, min: 5 }, extraSettleMs: 2000 },
     {
         // The confirmation that opens beside a row. Nothing is confirmed: an uninstall would
         // change what every later run sees.
         id: 'uninstall-confirm',
         file: 'extensions-uninstall',
         url: '/extensions/installed',
-        waitFor: '.rb-lib-list',
+        waitFor: LIBRARY,
         interact: async (page) => {
-            await page.locator(`${LIBRARY_ROW} .rb-icon-btn.is-danger`).first().click();
+            const row = page.locator(LIBRARY_ROW).first();
+            const remove = row.locator('.rb-icon-btn.is-danger');
+            if (await remove.count()) {
+                await remove.first().click();
+            } else {
+                // v0.10.0: Remove… is in the row's More menu.
+                await row.locator('.rb-menu-holder .rb-icon-btn').first().click();
+                await page.locator('.rb-menu .rb-menu-item.is-danger').first().click();
+            }
         },
-        waitForAfterInteract: '.rb-lib-row .rb-popover',
+        waitForAfterInteract: '.rb-lib-row .rb-popover, .rb-popover',
         extraSettleMs: 1000,
     },
-    { id: 'updates', file: 'extensions-updates-list', url: '/extensions/updates', waitFor: '.rb-update-card', expectRows: { selector: '.rb-update-card', min: 2 }, extraSettleMs: 2000 },
-    { id: 'purchased', file: 'extensions-purchased-list', url: '/extensions/purchased', waitFor: '.rb-lib-list', expectRows: { selector: LIBRARY_ROW, min: 2 }, extraSettleMs: 2000 },
-].map(from030);
+    { id: 'updates', file: 'extensions-updates-list', url: '/extensions/updates', waitFor: '.rb-update-card, .rb-update-row', expectRows: { selector: '.rb-update-card, .rb-update-row', min: 2 }, extraSettleMs: 2000 },
+    { id: 'purchased', file: 'extensions-purchased-list', url: '/extensions/purchased', waitFor: LIBRARY, expectRows: { selector: LIBRARY_ROW, min: 2 }, extraSettleMs: 2000 },
+]
+    .flat()
+    .map(from030);
 
 // ── Before 0.3.0 ─────────────────────────────────────────────────────────────────────────
 //

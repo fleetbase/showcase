@@ -38,6 +38,7 @@ class FleetOpsSeeder extends Seeder
         TrailerSeeder::class,
         OrderConfigSeeder::class,
         OrdersSeeder::class,
+        DispatchDaySeeder::class,
         ConnectivitySeeder::class,
         MaintenanceSeeder::class,
     ];
@@ -63,6 +64,8 @@ class FleetOpsSeeder extends Seeder
         $trackingNumber = null;
         if ($company) {
             $this->seedTrackingPage($company);
+            $this->seedMapView($company);
+            $this->seedRouting($company);
             $trackingNumber = $this->trackingNumberFor($company, $this->seededModel(Order::class, 'lm_picked_up_1'));
         }
 
@@ -130,6 +133,47 @@ class FleetOpsSeeder extends Seeder
 
         \Fleetbase\Models\Setting::configure('company.' . $company->uuid . '.' . $config::SETTING_KEY, $settings);
         \Fleetbase\Models\Setting::configure($config::SLUG_INDEX_PREFIX . static::TRACKING_SLUG, $company->uuid);
+    }
+
+    /**
+     * Where the live map opens: the whole island, so the fleet spread over it is on screen.
+     * Without a company default it opened at the country centre, zoomed in on the CBD, with
+     * most of the drivers off the edges. In the window UI (v0.10.0) this map is the backdrop of
+     * every Fleet-Ops screen, so its view is in most of the published screenshots.
+     */
+    protected function seedMapView(Company $company): void
+    {
+        $key      = 'company.' . $company->uuid . '.fleet-ops.map-settings';
+        $existing = \Fleetbase\Models\Setting::lookup($key, []);
+        \Fleetbase\Models\Setting::configure($key, array_merge(is_array($existing) ? $existing : [], [
+            'defaultMapLatitude'  => 1.3480,
+            'defaultMapLongitude' => 103.8350,
+            'defaultMapZoom'      => 12,
+        ]));
+    }
+
+    /**
+     * Routes drawn by OSRM. An organization that never chose an engine is on Fleetbase's hosted
+     * Valhalla, which needs a key this stack does not have: the console's request is refused, and
+     * Fleet-Ops 0.8.0 then draws an order's map with no line and no stops (MapManager's
+     * addRoutingControl). OSRM needs no key. From the browser it is the public server, answered
+     * from the capture's cache; from the API it is the `routing` service.
+     */
+    protected function seedRouting(Company $company): void
+    {
+        $resolver = '\\Fleetbase\\FleetOps\\Support\\Routing\\OsrmConnection';
+        if (!class_exists($resolver)) {
+            return;
+        }
+
+        \Fleetbase\Models\Setting::configure('company.' . $company->uuid . '.routing', [
+            'router'                      => 'osrm',
+            'display_engine'              => 'osrm',
+            'optimization_engine'         => 'vroom',
+            'routing_display_engine'      => 'osrm',
+            'routing_optimization_engine' => 'vroom',
+            'unit'                        => 'km',
+        ]);
     }
 
     /**

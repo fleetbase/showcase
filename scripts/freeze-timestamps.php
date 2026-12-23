@@ -121,6 +121,12 @@ try {
         }
     }
 
+    // Every Orchestrator run is kept for its Plans list, one more per capture of that screen.
+    // Nothing seeds one.
+    if (\Illuminate\Support\Facades\Schema::hasTable('orchestration_runs')) {
+        $runtime += \Illuminate\Support\Facades\DB::table('orchestration_runs')->where('company_uuid', $company->uuid)->delete();
+    }
+
     $companies = \Illuminate\Support\Facades\DB::table('companies')
         ->where('uuid', $company->uuid)
         ->update(['created_at' => $frozen, 'updated_at' => $frozen]);
@@ -168,6 +174,34 @@ try {
         }
     }
 
+    // The dashboard's Activity widget (v0.10.0) lists the latest tracking statuses. The
+    // "Order Created" row TrackingNumberObserver writes for every order that is not one of
+    // OrdersSeeder's (Storefront's, Ledger's, the network's) is stamped at wall-clock time,
+    // so the widget read "Dec 23, 02:49" on one run and another time on the next. Give each
+    // the moment its order was created, as if it had been written then.
+    $statuses = 0;
+    if (\Illuminate\Support\Facades\Schema::hasTable('tracking_statuses')) {
+        $statuses = \Illuminate\Support\Facades\DB::update(
+            'update tracking_statuses ts
+                join tracking_numbers tn on tn.uuid = ts.tracking_number_uuid
+                join orders o on o.uuid = tn.owner_uuid
+                set ts.created_at = o.created_at, ts.updated_at = o.created_at, tn.created_at = o.created_at, tn.updated_at = o.created_at
+              where o.company_uuid = ? and ts.created_at > ?',
+            [$company->uuid, '2026-03-01']
+        );
+        // A waypoint has a tracking number of its own ("Waypoint Created"), which the
+        // dashboard's Activity widget lists too: give it its order's time as well.
+        $statuses += \Illuminate\Support\Facades\DB::update(
+            'update tracking_statuses ts
+                join tracking_numbers tn on tn.uuid = ts.tracking_number_uuid
+                join waypoints w on w.uuid = tn.owner_uuid
+                join orders o on o.payload_uuid = w.payload_uuid
+                set ts.created_at = o.created_at, ts.updated_at = o.created_at, tn.created_at = o.created_at, tn.updated_at = o.created_at
+              where o.company_uuid = ? and ts.created_at > ?',
+            [$company->uuid, '2026-03-01']
+        );
+    }
+
     // The opposite direction for drivers: their location age is measured against the SERVER
     // clock (TrackingContextBuilder: now() - drivers.updated_at), and nothing rendered reads
     // drivers.updated_at itself, so every driver is touched to real now — the offline one
@@ -175,10 +209,15 @@ try {
     // is what turns "Driver stale · 262d" into a live signal. The age that the tracking
     // footer prints will read a few minutes and vary slightly between runs; that is the one
     // accepted source of drift, and it sits below the fold of the hero.
+    //
+    // Since v0.10.0's capture the server clock is itself frozen while capturing
+    // (docker/api/clock.php) at the instant the browser starts from, so "now" here is that
+    // instant, less two minutes — a fixed age, no longer a few minutes of drift.
+    $captureNow = \Illuminate\Support\Carbon::parse('2026-01-20T08:00:00+08:00')->utc();
     $drivers = \Illuminate\Support\Facades\DB::table('drivers')
         ->where('company_uuid', $company->uuid)
         ->whereNull('deleted_at')
-        ->update(['updated_at' => \Illuminate\Support\Carbon::now()]);
+        ->update(['updated_at' => $captureNow->copy()->subMinutes(2)]);
 
     // Same clock problem for trailers: the list's connectivity badge compares
     // assets.last_online_at with the server's now, so an "online" trailer stamped with the
@@ -190,7 +229,7 @@ try {
         // Two hours ahead, not now: the badge flips from Online to "Recently offline" a few
         // minutes after last_online_at, and the trailer screens are captured minutes after
         // this runs — two identical runs disagreed on it.
-        ->update(['last_online_at' => \Illuminate\Support\Carbon::now()->addHours(2)]);
+        ->update(['last_online_at' => $captureNow->copy()->addHours(2)]);
 
     echo PHP_EOL . 'FROZEN_USERS=' . $users . PHP_EOL;
     echo 'FRESHENED_TRAILERS=' . $trailers . PHP_EOL;
@@ -199,6 +238,7 @@ try {
     echo 'FROZEN_WALLETS=' . $wallets . PHP_EOL;
     echo 'FROZEN_ACTIVITY=' . $activity . PHP_EOL;
     echo 'FROZEN_TRACKING=' . $tracking . PHP_EOL;
+    echo 'FROZEN_TRACKING_STATUSES=' . $statuses . PHP_EOL;
     echo 'DROPPED_RUNTIME_EVENTS=' . $runtime . PHP_EOL;
     echo 'FROZEN_ORDERS=' . $orders . PHP_EOL;
     echo 'FROZEN_CAMPAIGNS=' . $campaigns . PHP_EOL;

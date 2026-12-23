@@ -28,6 +28,7 @@ use Fleetbase\FleetOps\Models\Vendor;
 use Fleetbase\FleetOps\Models\Waypoint;
 use Database\Seeders\Showcase\Concerns\SeedsShowcaseData;
 use Database\Seeders\Showcase\FleetOps\Concerns\BelongsToFleetOps;
+use Database\Seeders\Showcase\FleetOps\Concerns\DrivesRecordedRoads;
 use Fleetbase\FleetOps\Support\FleetOps;
 use Fleetbase\Models\Company;
 use Fleetbase\Models\User;
@@ -38,6 +39,7 @@ class OrdersSeeder extends Seeder
 {
     use SeedsShowcaseData;
     use BelongsToFleetOps;
+    use DrivesRecordedRoads;
 
     public function run(): void
     {
@@ -50,6 +52,7 @@ class OrdersSeeder extends Seeder
             $this->purgeSeedData();
             $this->seedOrders($company);
             $this->seedLastMileOrders($company);
+            $this->seedLiveOrders($company);
 
             $this->command?->info('Seeded ' . $this->seedName() . ' order fixtures for company: ' . $company->public_id);
         });
@@ -95,6 +98,15 @@ class OrdersSeeder extends Seeder
         'lm_failed'                => 'FLT-2013',
         'lm_returned'              => 'FLT-2014',
         'lm_canceled'              => 'FLT-2015',
+        // The day shift on the move — see seedLiveOrders().
+        'live_wei'                 => 'FLT-3001',
+        'live_nurul'               => 'FLT-3002',
+        'live_arjun'               => 'FLT-3003',
+        'live_daniel'              => 'FLT-3004',
+        'live_farah'               => 'FLT-3005',
+        'live_marcus'              => 'FLT-3006',
+        'live_jiahui'              => 'FLT-3007',
+        'live_ravi'                => 'FLT-3008',
     ];
 
     /**
@@ -264,7 +276,10 @@ class OrdersSeeder extends Seeder
 
             // Timestamps follow the history: dispatched when it passed "dispatched", started
             // when the driver set off, completed on a terminal step.
-            $stepAt = fn (string $step) => $this->timestamp($hourOffset)->addMinutes(40 * max(0, array_search($step, $history, true)));
+            // The hero is this morning's: its driver is on the road now, and its details and
+            // tracking page print these times beside "live, 08:00".
+            $start  = $seedId === 'lm_picked_up_1' ? $this->today('05:00') : $this->timestamp($hourOffset);
+            $stepAt = fn (string $step) => $start->copy()->addMinutes(40 * max(0, array_search($step, $history, true)));
 
             $payload = $this->createPayload($company, $seedId, $places[$pickupSeedId], $places[$dropoffSeedId], array_map(fn ($id) => $places[$id], $waypointSeedIds));
             $order   = $this->createRecord(Order::class, [
@@ -291,7 +306,7 @@ class OrdersSeeder extends Seeder
                 'pod_required'          => true,
                 'orchestrator_priority' => 50,
                 'meta'                  => $this->meta($seedId),
-                'created_at'            => $this->timestamp($hourOffset),
+                'created_at'            => $start,
                 'updated_at'            => $stepAt(end($history)),
             ]);
 
@@ -324,6 +339,10 @@ class OrdersSeeder extends Seeder
                 ], true);
             }
 
+            if ($waypointSeedIds && $reached('picked_up')) {
+                $this->completePickup($company, $payload, $seedId, $pickupPlace, $stepAt('picked_up'));
+            }
+
             if ($activity === 'canceled') {
                 $this->createRecord(TrackingStatus::class, [
                     '_key'                 => $this->fixtureKey($seedId . '_status_canceled'),
@@ -341,6 +360,166 @@ class OrdersSeeder extends Seeder
                 ], true);
             }
         }
+
+        // The driver of the multi-stop order, on the road to its first stop.
+        if ($drivers['driver_ava']) {
+            $this->placeOnRoad($drivers['driver_ava'], $places['central_depot'], $places['rochor_store'], 0.45);
+        }
+    }
+
+    /** Put a driver and their vehicle part-way along the road between two places, driving. */
+    protected function placeOnRoad(Driver $driver, Place $from, Place $to, float $fraction, array $attributes = []): void
+    {
+        $at     = $this->alongRoad($from, $to, $fraction);
+        $moving = ['location' => $this->point($at['lat'], $at['lng']), 'heading' => $at['heading'], 'speed' => 32, 'online' => 1];
+        // Query updates: the models' observers would broadcast and log positions.
+        Driver::where('uuid', $driver->uuid)->update([...$moving, ...$attributes]);
+        if ($driver->vehicle_uuid) {
+            Vehicle::where('uuid', $driver->vehicle_uuid)->update($moving);
+        }
+    }
+
+    /**
+     * One active order per day-shift driver, each from a depot to a corner of the island, with
+     * the driver (and their vehicle) placed part-way along the road to the next stop and heading
+     * for it. This is what the window UI's shared map shows behind every screen:
+     * a fleet spread over Singapore, each marker pointing where it is going, each with a route.
+     *
+     * They were picked up on the morning of the capture, so each is the start of its driver's day
+     * (DispatchDaySeeder puts the rest of the day after it).
+     *
+     * Deterministic: fixed places, a fixed fraction of a recorded road, its heading there. No live tracking runs on the capture stack, so the positions stay put.
+     */
+    protected function seedLiveOrders(Company $company): void
+    {
+        /** @var OrderConfig|null $config */
+        $config = $this->seededModel(OrderConfig::class, OrderConfigSeeder::CONFIG_SEED_ID);
+        if (!$config) {
+            return;
+        }
+        $dispatcher = $this->seededModel(User::class, 'dispatcher_user');
+        $flow       = OrderConfigSeeder::flow();
+
+        // seed id => [driver, activity, customer, pickup, dropoff, waypoints, fraction of the leg driven, created at, items]
+        $orders = [
+            'live_wei'    => ['driver_wei',    'enroute_dropoff', 'customer_alice', 'central_depot',  'vivocity',       [],                 0.55, '06:20', 2],
+            'live_nurul'  => ['driver_nurul',  'enroute_dropoff', 'customer_ben',   'rochor_store',   'plq',            [],                 0.40, '06:25', 1],
+            'live_arjun'  => ['driver_arjun',  'enroute_dropoff', 'customer_alice', 'central_depot',  'holland_v',      ['orchard_store'],  0.35, '06:05', 3],
+            'live_daniel' => ['driver_daniel', 'enroute_dropoff', 'customer_ben',   'airport_hub',    'waterway_point', [],                 0.60, '06:30', 2],
+            'live_farah'  => ['driver_farah',  'enroute_dropoff', 'customer_alice', 'tampines_store', 'bedok_mall',     ['jewel_changi'],   0.50, '06:10', 2],
+            'live_marcus' => ['driver_marcus', 'enroute_dropoff', 'customer_ben',   'west_depot',     'causeway_point', [],                 0.45, '06:15', 4],
+            'live_jiahui' => ['driver_jiahui', 'enroute_pickup',  'customer_alice', 'amk_hub',        'tampines_store', [],                 0.65, '07:15', 1],
+            'live_ravi'   => ['driver_ravi',   'enroute_dropoff', 'customer_ben',   'west_depot',     'tuas_link',      ['jurong_point'],   0.70, '06:00', 5],
+        ];
+
+        foreach ($orders as $seedId => [$driverSeedId, $activity, $customerSeedId, $pickupSeedId, $dropoffSeedId, $waypointSeedIds, $fraction, $createdAt, $entityCount]) {
+            $driver  = $this->seededModel(Driver::class, $driverSeedId);
+            $vehicle = $driver?->vehicle_uuid ? Vehicle::where('uuid', $driver->vehicle_uuid)->first() : null;
+            $pickup  = $this->seededModel(Place::class, $pickupSeedId);
+            $dropoff = $this->seededModel(Place::class, $dropoffSeedId);
+            $stops   = array_map(fn ($id) => $this->seededModel(Place::class, $id), $waypointSeedIds);
+            $history = OrderConfigSeeder::path($activity);
+            $stepAt  = fn (string $step) => $this->today($createdAt)->addMinutes(15 * max(0, array_search($step, $history, true)));
+
+            $payload = $this->createPayload($company, $seedId, $pickup, $dropoff, $stops);
+            $order   = $this->createRecord(Order::class, [
+                '_key'                  => $this->fixtureKey($seedId),
+                'internal_id'           => $this->orderInternalId($seedId),
+                'company_uuid'          => $company->uuid,
+                'payload_uuid'          => $payload->uuid,
+                'order_config_uuid'     => $config->uuid,
+                'customer_uuid'         => $this->seededModel(Contact::class, $customerSeedId)?->uuid,
+                'customer_type'         => Contact::class,
+                'driver_assigned_uuid'  => $driver?->uuid,
+                'vehicle_assigned_uuid' => $vehicle?->uuid,
+                'created_by_uuid'       => $dispatcher?->uuid,
+                'updated_by_uuid'       => $dispatcher?->uuid,
+                'dispatched'            => true,
+                'dispatched_at'         => $stepAt('dispatched'),
+                'started'               => true,
+                'started_at'            => $stepAt('enroute_pickup'),
+                'type'                  => 'last-mile-delivery',
+                'status'                => $activity,
+                'notes'                 => $this->fixtureNote('order'),
+                'pod_method'            => 'scan',
+                'pod_required'          => true,
+                'orchestrator_priority' => 50,
+                'meta'                  => $this->meta($seedId),
+                'scheduled_at'          => $this->today($createdAt)->addMinutes(45),
+                'created_at'            => $this->today($createdAt),
+                'updated_at'            => $stepAt(end($history)),
+            ]);
+
+            $trackingNumber = $this->createTrackingNumber($company, $order, $seedId);
+            $order->forceFill(['tracking_number_uuid' => $trackingNumber->uuid])->save();
+            $this->seedEntities($company, $payload, $trackingNumber, $seedId, $entityCount, $dropoff);
+
+            foreach ($history as $index => $step) {
+                $definition = $flow[$step] ?? ['status' => ucfirst($step), 'details' => '', 'complete' => false];
+                $this->createRecord(TrackingStatus::class, [
+                    '_key'                 => $this->fixtureKey($seedId . '_status_' . $index),
+                    'company_uuid'         => $company->uuid,
+                    'tracking_number_uuid' => $trackingNumber->uuid,
+                    'status'               => $definition['status'],
+                    'details'              => $definition['details'],
+                    'code'                 => $step,
+                    'complete'             => (bool) ($definition['complete'] ?? false),
+                    'city'                 => 'Singapore',
+                    'country'              => 'SG',
+                    'location'             => ($step === 'enroute_dropoff' ? $dropoff : $pickup)?->location,
+                    'created_at'           => $stepAt($step),
+                    'updated_at'           => $stepAt($step),
+                ], true);
+            }
+
+            if ($stops && $activity === 'enroute_dropoff') {
+                $this->completePickup($company, $payload, $seedId, $pickup, $stepAt('picked_up'));
+            }
+
+            // On the leg to the next stop: from the pickup towards the first stop still ahead
+            // (heading to the pickup itself while en route to it, from the depot).
+            $from = $activity === 'enroute_pickup' ? $this->seededModel(Place::class, 'central_depot') : $pickup;
+            $to   = $activity === 'enroute_pickup' ? $pickup : ($stops[0] ?? $dropoff);
+            if ($driver && $from && $to) {
+                $this->placeOnRoad($driver, $from, $to, $fraction, ['current_job_uuid' => $order->uuid]);
+            }
+        }
+    }
+
+    /**
+     * Mark an order's pickup done, as Fleet-Ops does when a driver completes it: on an order
+     * with several stops each stop has a tracking number of its own, and it is that one's status
+     * the stop list, the ETA and the route read. Without it they send the driver back to the
+     * pickup. An order of only a pickup and a drop-off keeps no status per stop.
+     */
+    protected function completePickup(Company $company, Payload $payload, string $seedId, ?Place $pickup, $at): void
+    {
+        $number = $this->createRecord(TrackingNumber::class, [
+            '_key'            => $this->fixtureKey($seedId . '_pickup_tracking'),
+            'company_uuid'    => $company->uuid,
+            'owner_uuid'      => $pickup?->uuid,
+            'owner_type'      => Place::class,
+            'tracking_number' => $this->identifierPrefix() . '-' . str_pad((string) crc32($seedId . '_pickup'), 10, '0', STR_PAD_LEFT),
+            'region'          => 'SG',
+            'created_at'      => $at,
+            'updated_at'      => $at,
+        ], true);
+        $status = $this->createRecord(TrackingStatus::class, [
+            '_key'                 => $this->fixtureKey($seedId . '_pickup_status'),
+            'company_uuid'         => $company->uuid,
+            'tracking_number_uuid' => $number->uuid,
+            'status'               => 'Picked Up',
+            'details'              => 'Parcels collected and loaded.',
+            'code'                 => 'PICKED_UP',
+            'complete'             => true,
+            'city'                 => 'Singapore',
+            'country'              => 'SG',
+            'location'             => $pickup?->location,
+            'created_at'           => $at,
+            'updated_at'           => $at,
+        ], true);
+        DB::table('tracking_numbers')->where('uuid', $number->uuid)->update(['status_uuid' => $status->uuid]);
+        DB::table('payloads')->where('uuid', $payload->uuid)->update(['pickup_tracking_number_uuid' => $number->uuid]);
     }
 
     protected function createPayload(Company $company, string $seedId, ?Place $pickup, ?Place $dropoff, array $waypoints): Payload

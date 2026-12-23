@@ -111,6 +111,18 @@ class FleetSeeder extends Seeder
             'driver_ken_user'  => ['Kenji Tan', 'kenji.tan@demo.fleetbase.io', '+6581000002'],
             'driver_mira_user' => ['Mira Rahman', 'mira.rahman@demo.fleetbase.io', '+6581000003'],
             'dispatcher_user'  => ['Priya Nair', 'priya.nair@demo.fleetbase.io', '+6581000004'],
+            // The rest of the day shift: one driver per active route on the live map
+            // (OrdersSeeder::seedLiveOrders), so the map shows a fleet at work across the island.
+            'driver_wei_user'     => ['Lim Wei Jie', 'wei.jie.lim@demo.fleetbase.io', '+6581000021'],
+            'driver_nurul_user'   => ['Nurul Aisyah', 'nurul.aisyah@demo.fleetbase.io', '+6581000022'],
+            'driver_arjun_user'   => ['Arjun Pillai', 'arjun.pillai@demo.fleetbase.io', '+6581000023'],
+            'driver_daniel_user'  => ['Daniel Koh', 'daniel.koh@demo.fleetbase.io', '+6581000024'],
+            'driver_farah_user'   => ['Farah Iskandar', 'farah.iskandar@demo.fleetbase.io', '+6581000025'],
+            'driver_marcus_user'  => ['Marcus Ong', 'marcus.ong@demo.fleetbase.io', '+6581000026'],
+            'driver_jiahui_user'  => ['Tan Jia Hui', 'jiahui.tan@demo.fleetbase.io', '+6581000027'],
+            'driver_ravi_user'    => ['Ravi Kumar', 'ravi.kumar@demo.fleetbase.io', '+6581000028'],
+            'driver_meiling_user' => ['Chen Mei Ling', 'meiling.chen@demo.fleetbase.io', '+6581000029'],
+            'driver_yusof_user'   => ['Iskandar Yusof', 'iskandar.yusof@demo.fleetbase.io', '+6581000030'],
         ];
     }
 
@@ -206,6 +218,18 @@ class FleetSeeder extends Seeder
             'driver_ava'  => ['driver_ava_user', 'van_central', 'S1234567A', 1.2821, 103.8510, true, 'available', ['fragile']],
             'driver_ken'  => ['driver_ken_user', 'van_east', 'S1234567K', 1.3522, 103.9442, true, 'on_duty', ['cold_chain']],
             'driver_mira' => ['driver_mira_user', null, 'S1234567M', 1.3341, 103.7421, false, 'off_duty', []],
+            // Positions here are where each starts; OrdersSeeder::placeOnRoad moves the
+            // ones with an active order onto its route, heading for the next stop.
+            'driver_wei'     => ['driver_wei_user', 'van_central_2', 'S2345671W', 1.2871, 103.8550, true, 'on_duty', []],
+            'driver_nurul'   => ['driver_nurul_user', 'bike_rochor_2', 'S2345672N', 1.3042, 103.8528, true, 'on_duty', []],
+            'driver_arjun'   => ['driver_arjun_user', 'truck_alexandra_1', 'S2345673A', 1.2868, 103.8054, true, 'on_duty', ['fragile']],
+            'driver_daniel'  => ['driver_daniel_user', 'van_changi_2', 'S2345674D', 1.3658, 103.9871, true, 'on_duty', []],
+            'driver_farah'   => ['driver_farah_user', 'van_tampines_cold_2', 'S2345675F', 1.3529, 103.9460, true, 'on_duty', ['cold_chain']],
+            'driver_marcus'  => ['driver_marcus_user', 'truck_jurong_2', 'S2345676M', 1.3340, 103.7398, true, 'on_duty', []],
+            'driver_jiahui'  => ['driver_jiahui_user', 'van_central_3', 'S2345677J', 1.2950, 103.8468, true, 'on_duty', []],
+            'driver_ravi'    => ['driver_ravi_user', 'truck_linehaul_2', 'S2345678R', 1.3210, 103.7032, true, 'on_duty', []],
+            'driver_meiling' => ['driver_meiling_user', 'bike_rochor_3', 'S2345679C', 1.3017, 103.8509, true, 'available', []],
+            'driver_yusof'   => ['driver_yusof_user', 'van_jurong_3', 'S2345680Y', 1.3362, 103.7451, false, 'off_duty', []],
         ];
 
         $models = [];
@@ -294,6 +318,16 @@ class FleetSeeder extends Seeder
             'east_subfleet_driver_ken'    => ['east_cold_chain_subfleet', 'driver_ken'],
             'west_driver_mira'            => ['west_fleet', 'driver_mira'],
             'west_subfleet_driver_mira'   => ['west_linehaul_subfleet', 'driver_mira'],
+            'central_driver_wei'          => ['central_fleet', 'driver_wei'],
+            'central_cbd_driver_nurul'    => ['central_cbd_subfleet', 'driver_nurul'],
+            'central_cbd_driver_meiling'  => ['central_cbd_subfleet', 'driver_meiling'],
+            'central_wh_driver_arjun'     => ['central_warehouse_subfleet', 'driver_arjun'],
+            'central_driver_jiahui'       => ['central_fleet', 'driver_jiahui'],
+            'east_airport_driver_daniel'  => ['east_airport_subfleet', 'driver_daniel'],
+            'east_cold_driver_farah'      => ['east_cold_chain_subfleet', 'driver_farah'],
+            'west_driver_marcus'          => ['west_fleet', 'driver_marcus'],
+            'west_linehaul_driver_ravi'   => ['west_linehaul_subfleet', 'driver_ravi'],
+            'west_returns_driver_yusof'   => ['west_returns_subfleet', 'driver_yusof'],
         ];
 
         foreach ($driverLinks as $seedId => [$fleetSeedId, $driverSeedId]) {

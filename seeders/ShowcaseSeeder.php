@@ -37,6 +37,8 @@ class ShowcaseSeeder extends Seeder
         Developers\DevelopersSeeder::class,
         Storefront\StorefrontSeeder::class,
         Ledger\LedgerSeeder::class,
+        // After IAM and Storefront: Pallet's warehouse staff are IAM's people, its customers Storefront's.
+        Pallet\PalletSeeder::class,
         Extensions\ExtensionsSeeder::class,
     ];
 

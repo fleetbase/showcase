@@ -7,8 +7,8 @@
 
 const TABLE = '.next-table-wrapper';
 const TABLE_ROW = '.next-table-wrapper tbody tr:not(.next-table-empty-state-row)';
-const PANEL_OR_MAIN = '.next-content-overlay.is-open .next-content-overlay-panel, main';
-const DIALOG = '.modal-dialog, .modal-content, .ember-modal-dialog, [role="dialog"]:not(.next-content-overlay), .next-content-overlay.is-open .next-content-overlay-panel';
+const SHEET = '.next-content-overlay.is-open .next-content-overlay-panel, .fb-sheet';
+const DIALOG = '.modal-dialog, .modal-content, .ember-modal-dialog, [role="dialog"]:not(.next-content-overlay), .next-content-overlay.is-open .next-content-overlay-panel, .fb-sheet';
 
 const clickNew = async (page) => {
     await page
@@ -61,8 +61,9 @@ export default {
             id: 'webhook-details',
             file: 'developers-webhook-details',
             fromSeed: true,
+            over: '/developers/webhooks',
             url: ({ publicId }) => `/developers/webhooks/${publicId}`,
-            waitFor: PANEL_OR_MAIN,
+            waitFor: SHEET,
             extraSettleMs: 1500,
         },
         {
@@ -77,8 +78,9 @@ export default {
             id: 'event-details',
             file: 'developers-event-details',
             fromSeed: true,
+            over: '/developers/events',
             url: ({ publicId }) => `/developers/events/${publicId}`,
-            waitFor: PANEL_OR_MAIN,
+            waitFor: SHEET,
             extraSettleMs: 1500,
         },
         {
@@ -93,8 +95,9 @@ export default {
             id: 'request-log-details',
             file: 'developers-request-log-details',
             fromSeed: true,
+            over: '/developers/logs',
             url: ({ publicId }) => `/developers/logs/${publicId}`,
-            waitFor: PANEL_OR_MAIN,
+            waitFor: SHEET,
             extraSettleMs: 1500,
         },
         { id: 'websockets', file: 'developers-websockets', url: '/developers/sockets', waitFor: 'main', extraSettleMs: 1500 },

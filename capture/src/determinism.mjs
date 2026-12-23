@@ -18,6 +18,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { answerWorkspaceRequest, baseWorkspaces, isWorkspaceRequest } from './workspace.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURES = path.join(HERE, '..', 'fixtures');
@@ -133,9 +134,8 @@ export async function applyInitScripts(context, { token, theme, apiHost, userId 
     // console/tests/unit/models/report-test.js:414. The token must be a genuine Sanctum
     // token: authenticator:fleetbase.restore() re-validates it via GET auth/session on
     // every boot and invalidates the session if the server says no.
-    const session = JSON.stringify({
-        authenticated: { authenticator: 'authenticator:fleetbase', token, type: 'user' },
-    });
+    // No token: a signed-out visitor (the sign-in screens), whose storage holds no session.
+    const session = token ? JSON.stringify({ authenticated: { authenticator: 'authenticator:fleetbase', token, type: 'user' } }) : null;
 
     // THE THEME. Playwright's `colorScheme` is NOT sufficient, and this is not obvious.
     //
@@ -155,7 +155,8 @@ export async function applyInitScripts(context, { token, theme, apiHost, userId 
 
     await context.addInitScript(
         ({ session, userOptions, styles }) => {
-            window.localStorage.setItem('ember_simple_auth-session', session);
+            if (session) window.localStorage.setItem('ember_simple_auth-session', session);
+            else window.localStorage.removeItem('ember_simple_auth-session');
             window.localStorage.setItem('@fleetbase/storage:user-options', userOptions);
 
             // Both are caches with their own TTLs. A stale entry from an earlier run is a
@@ -163,6 +164,19 @@ export async function applyInitScripts(context, { token, theme, apiHost, userId 
             window.localStorage.removeItem('fleetbase_runtime_config');
             window.localStorage.removeItem('fleetbase_runtime_config_version');
             window.localStorage.removeItem('@fleetbase/storage:local-cache');
+
+            // The window UI (v0.10.0) keeps the taskbar's workspaces and tabs in a localStorage
+            // copy of its own and a module menu's collapsed state in another. Both are written by
+            // whatever the previous screen did, so every screen would inherit the tabs and menus
+            // of the ones before it. The tabs come from the workspace fixture instead (see
+            // src/workspace.mjs and installRoutes); the menus start as the console opens them.
+            try {
+                for (const key of Object.keys(window.localStorage)) {
+                    if (key.startsWith('fleetbase:workspaces:') || key === 'fb-dock-flyout-collapsed') window.localStorage.removeItem(key);
+                }
+            } catch {
+                // storage unavailable; nothing was kept either
+            }
 
             // Register the fallbacks BEFORE the first attempt. An init script runs before the
             // document has a <head> — or even a documentElement — so the first attempt can
@@ -401,13 +415,16 @@ export function appStoragePath(url) {
     }
 }
 
-export async function installRoutes(page, { baseUrl, apiHost, tileCache, onBlocked, mapProvider = 'leaflet' }) {
+export async function installRoutes(page, { baseUrl, apiHost, tileCache, onBlocked, mapProvider = 'leaflet', workspaces = { current: baseWorkspaces() } }) {
     await page.route('**/*', async (route) => {
         const request = route.request();
         const url = request.url();
 
         if (url.startsWith('data:') || url.startsWith('blob:')) return route.continue();
         if (isLocalOrigin(url, { baseUrl, apiHost })) {
+            // The taskbar's workspaces and tabs: the same on every screen, and never written
+            // back (src/workspace.mjs). `workspaces.current` is swapped per entry by the caller.
+            if (isWorkspaceRequest(url)) return route.fulfill(answerWorkspaceRequest(request, workspaces.current));
             // Opening a chat message saves a read receipt, which turns the header's unread
             // badge from 2 to 1 for every screen captured after it — so the badge depended on
             // entry order and on whether the chat entry succeeded. Acknowledge the receipt
@@ -612,7 +629,11 @@ export async function waitForQuiescence(page, entry, { timeout = 45_000, mapProv
         throw new Error(`[${entry.id}] a warning/error toast is on screen: "${toast.slice(0, 160)}"`);
     }
 
-    if (entry.map?.settleTiles) {
+    // In the window UI (v0.10.0) a live map sits behind every Fleet-Ops window and inside the
+    // dashboard's map widget, so any screen may show tiles, not only the ones a manifest marks.
+    // Half-loaded tiles behind a window were the commonest flaw of the first canvas run.
+    const showsMap = entry.map?.settleTiles || (await page.evaluate(() => Boolean(document.querySelector('.leaflet-container, .gm-style'))).catch(() => false));
+    if (showsMap) {
         if (mapProvider === 'google') await waitForGoogleImagery(page, { timeout });
         else await waitForTiles(page, { timeout });
     }
@@ -681,12 +702,17 @@ async function waitForTiles(page, { timeout = 45_000, sampleMs = 250 } = {}) {
     let previous = -1;
 
     while (Date.now() < deadline) {
-        const { loaded, pending } = await page.evaluate(() => ({
-            loaded: document.querySelectorAll('.leaflet-tile-loaded').length,
-            pending: document.querySelectorAll('.leaflet-tile:not(.leaflet-tile-loaded)').length,
-        }));
+        // Visible maps only: the window UI keeps the live map alive, hidden, behind pages that
+        // do not show it, and a hidden map's tiles never finish.
+        const { loaded, pending } = await page.evaluate(() => {
+            const maps = [...document.querySelectorAll('.leaflet-container')].filter((map) => map.getClientRects().length > 0 && getComputedStyle(map).visibility !== 'hidden');
+            const count = (selector) => maps.reduce((sum, map) => sum + map.querySelectorAll(selector).length, 0);
+            return { loaded: count('.leaflet-tile-loaded'), pending: count('.leaflet-tile:not(.leaflet-tile-loaded)') };
+        });
 
         if (pending === 0 && loaded === previous && loaded > 0) return;
+        // Only hidden maps: nothing on screen to wait for.
+        if (pending === 0 && loaded === 0 && previous === 0) return;
         previous = loaded;
         await page.waitForTimeout(sampleMs);
     }
