@@ -29,16 +29,21 @@ const CACHEABLE = [
     /^unpkg\.com$/i, // leaflet marker sprites, when the engine loads them from the CDN
 ];
 
+const FETCH_TIMEOUT = 15_000;
+
 export class TileCache {
     /**
-     * @param {{dir: string, offline?: boolean, userAgent?: string}} options
+     * @param {{dir: string, offline?: boolean, userAgent?: string, routingFallback?: string}} options
+     *   routingFallback: an OSRM server to ask when the public one does not answer; the
+     *   stack's own stand-in (docker/routing/server.mjs), which has the seeded routes.
      *   offline: never reach the network; a miss aborts the request. Use in CI once the
      *   cache is warm, so a run cannot silently depend on a tile server being up.
      */
-    constructor({ dir, offline = false, userAgent = 'fleetbase-screenshots (+https://fleetbase.io)' }) {
+    constructor({ dir, offline = false, userAgent = 'fleetbase-screenshots (+https://fleetbase.io)', routingFallback = process.env.ROUTING_FALLBACK ?? '' }) {
         this.dir = dir;
         this.offline = offline;
         this.userAgent = userAgent;
+        this.routingFallback = routingFallback.replace(/\/$/, '');
         this.stats = { hit: 0, miss: 0, fetched: 0, failed: 0 };
         // The first few failure reasons. "N failed" alone cannot distinguish a tile server
         // rejecting the User-Agent (403), rate-limiting a CI runner (429), or being down.
@@ -77,10 +82,10 @@ export class TileCache {
         if (this.offline) return null;
 
         try {
-            const response = await fetch(url, { headers: { 'User-Agent': this.userAgent } });
+            const response = await fetch(url, { headers: { 'User-Agent': this.userAgent }, signal: AbortSignal.timeout(FETCH_TIMEOUT) });
             if (!response.ok) {
                 this.#recordFailure(`HTTP ${response.status} ${url}`);
-                return null;
+                return this.#fallback(url);
             }
 
             const contentType = response.headers.get('content-type') ?? 'application/octet-stream';
@@ -94,6 +99,19 @@ export class TileCache {
             return { body, contentType };
         } catch (error) {
             this.#recordFailure(`${error.message} ${url}`);
+            return this.#fallback(url);
+        }
+    }
+
+    // A runner shares its address with many others, and the OSRM demo server turns some away;
+    // the map would then have no route at all. Not kept: the next run asks the real one again.
+    async #fallback(url) {
+        const { hostname, pathname, search } = new URL(url);
+        if (!this.routingFallback || hostname !== 'router.project-osrm.org') return null;
+        try {
+            const response = await fetch(`${this.routingFallback}${pathname}${search}`, { signal: AbortSignal.timeout(FETCH_TIMEOUT) });
+            return response.ok ? { body: Buffer.from(await response.arrayBuffer()), contentType: 'application/json' } : null;
+        } catch {
             return null;
         }
     }

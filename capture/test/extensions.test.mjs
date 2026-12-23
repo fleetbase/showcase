@@ -9,7 +9,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { INSTANCE_TOKEN, compareVersions, loadCatalog, publicId, route } from '../../docker/registry/server.mjs';
-import manifest from '../manifests/extensions.mjs';
+import manifest, { extensionId } from '../manifests/extensions.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const media = path.join(root, 'seeders/Extensions/media');
@@ -153,8 +153,10 @@ test('manifest entries are gated on the registry-bridge version, with no clash i
     assert.equal(new Set(ids).size, ids.length, 'duplicate entry id');
     for (const [spec, entries] of Object.entries(sets)) {
         assert.ok(entries.length > 0, `no entries for ${spec}`);
-        const files = entries.map((entry) => entry.file);
-        assert.equal(new Set(files).size, files.length, `duplicate output filename among the ${spec} entries`);
+        for (const shell of ['canvas', 'classic']) {
+            const files = entries.filter((entry) => !entry.shell || entry.shell === shell).map((entry) => entry.file);
+            assert.equal(new Set(files).size, files.length, `duplicate output filename among the ${spec} entries in the ${shell} shell`);
+        }
         for (const entry of entries) {
             assert.ok(entry.url && entry.waitFor, `[${entry.id}] is missing a url or a waitFor selector`);
             if (entry.file.endsWith('-list')) assert.ok(entry.expectRows?.min > 0, `[${entry.id}] is a list view with no expectRows.min`);
@@ -177,16 +179,16 @@ test('the catalogue holds what each 0.3.0 screen is captured for', () => {
     assert.ok(installed >= entry('installed-list').expectRows.min);
     assert.ok(catalog.installed.filter((item) => item.updateAvailable).length >= entry('updates').expectRows.min);
     assert.ok(catalog.licences.filter((licence) => licence.kind === 'paid').length >= entry('purchased').expectRows.min);
-    assert.ok(bySlug(slugOf('extension-details')).detail.screenshots.length >= entry('extension-details').expectRows.min);
+    assert.ok(bySlug(slugOf('extension-details-page')).detail.screenshots.length >= entry('extension-details').expectRows.min);
 
     // The states the three other extension pages are named for.
-    const install = bySlug(slugOf('extension-install')).entry;
+    const install = bySlug(slugOf('extension-install-page')).entry;
     assert.ok(!install.price && !install.installed, 'the install page needs a free extension that is not installed');
-    const paid = bySlug(slugOf('extension-paid')).entry;
+    const paid = bySlug(slugOf('extension-paid-page')).entry;
     assert.ok(paid.price > 0 && !paid.purchased && !paid.installed, 'the paid page needs an extension that is not bought');
     // Needs a core API newer than any this stack runs, whatever release is being captured.
-    assert.equal(bySlug(slugOf('extension-blocked')).summary.compat.api, '>=3.0.0');
-    const whatsNew = catalog.installed.find((item) => item.extension.summary.slug === slugOf('extension-whats-new'));
+    assert.equal(bySlug(slugOf('extension-blocked-page')).summary.compat.api, '>=3.0.0');
+    const whatsNew = catalog.installed.find((item) => item.extension.summary.slug === slugOf('extension-whats-new-page'));
     assert.ok(whatsNew?.updateAvailable && whatsNew.extension.releases.length > 1, "the What's new page needs an installed extension with an update and older versions");
 });
 
@@ -198,4 +200,11 @@ test('the stack does not claim to ship its extensions', () => {
     const compose = readFileSync(path.join(root, 'docker-compose.yml'), 'utf8');
     const set = compose.split('\n').filter((line) => /^\s*REGISTRY_PREINSTALLED_EXTENSIONS\s*:/.test(line));
     assert.deepEqual(set, [], 'docker-compose.yml sets REGISTRY_PREINSTALLED_EXTENSIONS');
+});
+
+test('the sheets ask for ids the stand-in registry gives out', () => {
+    for (const slug of ['flespi', 'shopify', 'billing', 'cold-chain-monitor', 'lalamove']) {
+        assert.equal(extensionId(slug), publicId('ext', `extension:${slug}`));
+        assert.ok(bySlug(slug), slug);
+    }
 });

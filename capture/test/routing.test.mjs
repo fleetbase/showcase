@@ -3,11 +3,13 @@
 // in the console straight, so these hold the file and the server together.
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { decodePolyline, encodePolyline, findLeg, legKey, metres, restOfLeg } from '../../docker/routing/server.mjs';
+import { TileCache } from '../src/tiles.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const { legs } = JSON.parse(readFileSync(path.join(root, 'seeders/FleetOps/data/routes.json'), 'utf8'));
@@ -44,4 +46,20 @@ test('a driver part-way along a recorded leg gets the rest of it', () => {
 
 test('a leg nobody recorded is not made up', () => {
     assert.ok(!findLeg(legs, [100.0, 1.0], [100.1, 1.1]));
+});
+
+test('a route the public OSRM server refuses comes from the stand-in, and is not cached', async (t) => {
+    const asked = [];
+    t.mock.method(globalThis, 'fetch', async (url) => {
+        asked.push(String(url));
+        return String(url).startsWith('http://stand-in') ? new Response('{"code":"Ok"}') : new Response('', { status: 429 });
+    });
+    const dir = mkdtempSync(path.join(tmpdir(), 'tiles-'));
+    const cache = new TileCache({ dir, routingFallback: 'http://stand-in' });
+    const answer = await cache.get('https://router.project-osrm.org/route/v1/driving/1,2;3,4?overview=full');
+    assert.equal(answer.body.toString(), '{"code":"Ok"}');
+    assert.deepEqual(asked, ['https://router.project-osrm.org/route/v1/driving/1,2;3,4?overview=full', 'http://stand-in/route/v1/driving/1,2;3,4?overview=full']);
+    assert.deepEqual(readdirSync(dir), []);
+    // Map tiles have no stand-in.
+    assert.equal(await cache.get('https://tile.openstreetmap.org/1/1/1.png'), null);
 });

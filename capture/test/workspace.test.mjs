@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { answerWorkspaceRequest, baseWorkspaces, isWorkspaceRequest, OPERATIONS_TABS } from '../src/workspace.mjs';
+import { answerWorkspaceRequest, baseWorkspaces, isWorkspaceRequest, OPERATIONS_TABS, snappedWindows } from '../src/workspace.mjs';
+import { stepsBefore } from '../src/capture.mjs';
 
 const request = (method, url, body) => ({ method: () => method, url: () => url, postData: () => (body ? JSON.stringify(body) : null) });
 
@@ -37,4 +38,24 @@ test('each entry gets its own copy', () => {
     const a = baseWorkspaces();
     a[0].tabs.length = 0;
     assert.equal(baseWorkspaces()[0].tabs.length, OPERATIONS_TABS.length);
+});
+
+test('a record opens over its list in the window UI, and by its own URL before it', () => {
+    const entry = { id: 'order', over: ['/lists', ({ publicId }) => `/lists/${publicId}/orders`] };
+    const ids = { order: 'abc' };
+    assert.deepEqual(stepsBefore(entry, ids, 'canvas'), ['/lists', '/lists/abc/orders']);
+    assert.deepEqual(stepsBefore({ ...entry, over: '/lists' }, ids, 'canvas'), ['/lists']);
+    assert.deepEqual(stepsBefore(entry, ids, 'classic'), []);
+    assert.deepEqual(stepsBefore({ id: 'list' }, ids, 'canvas'), []);
+});
+
+test('only windows on screen that do not fill the area count as snapped', async () => {
+    const zones = (list) => {
+        // The function runs in the page; here `document` stands in for it.
+        globalThis.document = { querySelectorAll: () => list.map((zone) => ({ dataset: { zone } })) };
+        return snappedWindows({ evaluate: async (fn) => fn() }).finally(() => delete globalThis.document);
+    };
+    assert.deepEqual(await zones(['max']), []);
+    assert.deepEqual(await zones(['left-half']), ['left-half']);
+    assert.deepEqual(await zones([]), []);
 });

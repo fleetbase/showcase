@@ -149,7 +149,12 @@ jobs:
       - name: Seed fixtures
         env:
           SHOWCASE_PASSWORD: ${{ secrets.SHOWCASE_PASSWORD }}
-        run: ./scripts/seed.sh
+        # The scheduler goes first. On the real clock the fixtures are months old, and its
+        # every-minute jobs (Fleet-Ops' operational alerts) would mark the seeded day late
+        # before the capture stops it anyway.
+        run: |
+          docker compose stop scheduler
+          ./scripts/seed.sh
 
       # capture.sh runs Chromium inside the pinned Playwright image on the compose network, the
       # same way it does locally. That is what keeps a screenshot taken on a laptop comparable

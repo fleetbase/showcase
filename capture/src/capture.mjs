@@ -7,7 +7,7 @@ import path from 'node:path';
 import { FROZEN_TIME, applyInitScripts, contextOptions, ensureFreezeCss, ensureTheme, installRoutes, waitForBoot, waitForQuiescence } from './determinism.mjs';
 import { domHash } from './domhash.mjs';
 import { pngToWebp } from './encode.mjs';
-import { baseWorkspaces } from './workspace.mjs';
+import { baseWorkspaces, openInApp, snappedWindows } from './workspace.mjs';
 
 /**
  * The output filename for an entry in a given theme.
@@ -45,6 +45,15 @@ function urlFor(entry, ids) {
     const url = typeof entry.url === 'function' ? entry.url({ ids, publicId: ids[entry.id] }) : entry.url;
     if (!url) throw new Error(`[${entry.id}] produced no URL`);
     return url;
+}
+
+/**
+ * The pages an entry's own page opens over, in order, each a path (`entry.over`). Only the window
+ * UI has windows to put them in; before it an entry is loaded directly, as it always was.
+ */
+export function stepsBefore(entry, ids, shell) {
+    if (!entry.over || shell !== 'canvas') return [];
+    return [entry.over].flat().map((step) => (typeof step === 'function' ? step({ ids, publicId: ids[entry.id] }) : step));
 }
 
 /**
@@ -203,10 +212,21 @@ export async function captureAll({ browser, manifest, ids, baseUrl, apiHost, tok
                     // entry: minutes into a run a "now" line stood at 08:03, later the slower the
                     // machine. Each screen starts at the same instant instead.
                     await page.clock.setSystemTime(FROZEN_TIME);
-                    await page.goto(`${baseUrl}${url}`, { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT });
+                    // A record is loaded over its list, as a click on its row opens it. Loaded from
+                    // its own URL it gets a window of its own on the left half of the screen.
+                    const [first, ...rest] = [...stepsBefore(entry, ids, shell), url];
+                    await page.goto(`${baseUrl}${first}`, { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT });
                     await waitForBoot(page);
+                    for (const step of rest) await openInApp(page, step);
                     if (await ensureFreezeCss(page)) log(`  freeze stylesheet was missing on ${url}; injected late`);
                     await waitForQuiescence(page, entry, { mapProvider });
+
+                    // Half a screen of window beside half a screen of nothing is never the picture
+                    // wanted, so it fails here instead of being published.
+                    const snapped = entry.snapped ? [] : await snappedWindows(page);
+                    if (snapped.length > 0) {
+                        throw new Error(`[${entry.id}] its window is snapped to ${snapped.join(', ')}, leaving the rest of the screen empty; open it over its list (\`over\`), or set \`snapped: true\` if that is the picture`);
+                    }
 
                     const png = await captureStable(page, { entryId: `${entry.id}/${theme}` });
                     const hash = await domHash(page);

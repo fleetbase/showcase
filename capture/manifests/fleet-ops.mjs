@@ -505,7 +505,8 @@ export default {
                 await mapControl(page, 'Scope').click();
                 await openScopeTab(page, 'Routes');
                 await page.locator('[data-test-route-view="lanes"]').click();
-                await page.mouse.move(980, 200);
+                // Off the panel and away from the vans, which open a card when hovered.
+                await page.mouse.move(1330, 420);
             },
             waitForAfterInteract: '[data-test-route-lane]',
             // The seven under way: its filter starts on Active.
@@ -516,6 +517,8 @@ export default {
         {
             // Orchestrator, step 3: the day's ten open orders, four drivers and the run's rules.
             id: 'orchestrator-workbench',
+            // The workbench docks beside the live map, which fills the rest of the screen.
+            snapped: true,
             file: 'fleet-ops-orchestrator-workbench',
             shell: 'canvas',
             url: '/fleet-ops/orchestrator',
@@ -529,6 +532,8 @@ export default {
             // Orchestrator, step 4: the plan the built-in engine proposes for them. Nothing is
             // committed; the run itself is recorded, and scripts/freeze-timestamps.php drops it.
             id: 'orchestrator-run',
+            // The workbench docks beside the live map, which fills the rest of the screen.
+            snapped: true,
             file: 'fleet-ops-orchestrator-run',
             shell: 'canvas',
             url: '/fleet-ops/orchestrator',

@@ -178,6 +178,13 @@ fixture instant to `storage/app/.showcase-clock` and reloads Octane; `docker/api
 prepended to every PHP script in the API container, then pins Carbon's "now" to it. The file is
 removed when the capture ends, so provisioning and seeding run on the real clock.
 
+**7. Records open over their list.** In the window UI a record loaded from its own URL gets a
+window of its own on the left half of the screen, with nothing beside it. An entry's `over`
+names the page to load first (`over: '/ledger/billing/invoices'`, or several in order); the
+record is then opened inside the running console and lands as a sheet over the table, as a click
+on its row does. A window that does not fill the screen fails the entry, unless the entry says
+`snapped: true` because that is the picture (the Orchestrator docked beside the map).
+
 ## Capturing a release that is not published yet
 
 `SKIP_PULL=1` makes `scripts/up.sh` use local images for `RELEASE_TAG` instead of pulling

@@ -86,3 +86,27 @@ export function answerWorkspaceRequest(request, workspaces) {
     }
     return json(200, { workspace: { ...find(id), ...body } });
 }
+
+/**
+ * Go to `url` inside the running console, as a link does, once the page before it has loaded.
+ *
+ * A record opened this way is drawn in the window its list is in: a sheet over the table, or the
+ * record's page at the window's full width. Loading the record's URL cold gives it a window of
+ * its own instead, on the left half of the screen (#adoptCurrentRoute in ember-core's workspace
+ * service). Ember's router follows the history entry and its popstate event as it does Back.
+ */
+export async function openInApp(page, url, { timeout = 20_000, settleMs = 750 } = {}) {
+    await page.waitForLoadState('networkidle', { timeout }).catch(() => {});
+    await page.waitForTimeout(settleMs);
+    await page.evaluate((to) => {
+        window.history.pushState({}, '', to);
+        window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+    }, url);
+}
+
+/** The zones of the windows on screen that do not fill the area, e.g. ['left-half']. */
+export async function snappedWindows(page) {
+    return page.evaluate(() =>
+        [...document.querySelectorAll('.fb-window.is-framed[data-zone]:not(.is-minimized)')].map((el) => el.dataset.zone).filter((zone) => zone && zone !== 'max')
+    );
+}

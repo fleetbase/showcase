@@ -219,6 +219,7 @@ capture_area() {
         -e "PLAYWRIGHT_IMAGE_TAG=${IMAGE_TAG}" \
         -e BASE_URL=http://proxy \
         -e API_HOST=http://proxy \
+        -e ROUTING_FALLBACK=http://osrm.example.com \
         -e "SHOWCASE_TOKEN=${TOKEN}" \
         -e "SEEDED_FIXTURES=${SEEDED_FIXTURES}" \
         -e "CAPTURE_DEBUG=${CAPTURE_DEBUG:-}" \

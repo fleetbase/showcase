@@ -27,11 +27,13 @@ const list = (id, file, url, min) => ({
     extraSettleMs: 1500,
 });
 
-const sheet = (id, file, url) => ({
+// A record's sheet over its list, as a click on the row opens it.
+const sheet = (id, file, over) => ({
     id,
     file,
     fromSeed: true,
-    url,
+    over,
+    url: ({ publicId }) => `${over}/${publicId}`,
     waitFor: SHEET,
     extraSettleMs: 2000,
 });
@@ -64,7 +66,7 @@ export default {
 
         // ── Catalog ────────────────────────────────────────────────────────────────────
         list('products', 'pallet-products-list', '/pallet/catalog/products', 12),
-        sheet('pallet-product-details', 'pallet-product-details', ({ publicId }) => `/pallet/catalog/products/${publicId}`),
+        sheet('pallet-product-details', 'pallet-product-details', '/pallet/catalog/products'),
 
         // ── Inventory ──────────────────────────────────────────────────────────────────
         list('inventory', 'pallet-inventory-list', '/pallet/inventory', 10),
@@ -72,12 +74,12 @@ export default {
 
         // ── Facilities ─────────────────────────────────────────────────────────────────
         list('warehouses', 'pallet-warehouses-list', '/pallet/facilities/warehouses', 2),
-        sheet('pallet-warehouse-details', 'pallet-warehouse-details', ({ publicId }) => `/pallet/facilities/warehouses/${publicId}`),
+        sheet('pallet-warehouse-details', 'pallet-warehouse-details', '/pallet/facilities/warehouses'),
 
         // ── Orders ─────────────────────────────────────────────────────────────────────
         list('purchase-orders', 'pallet-purchase-orders-list', '/pallet/orders/purchase-orders', 4),
-        sheet('pallet-purchase-order-details', 'pallet-purchase-order-details', ({ publicId }) => `/pallet/orders/purchase-orders/${publicId}`),
+        sheet('pallet-purchase-order-details', 'pallet-purchase-order-details', '/pallet/orders/purchase-orders'),
         list('sales-orders', 'pallet-sales-orders-list', '/pallet/orders/sales-orders', 6),
-        sheet('pallet-sales-order-details', 'pallet-sales-order-details', ({ publicId }) => `/pallet/orders/sales-orders/${publicId}`),
+        sheet('pallet-sales-order-details', 'pallet-sales-order-details', '/pallet/orders/sales-orders'),
     ].map((entry) => ({ shell: 'canvas', requires: { 'pallet-engine': '>=0.1.0' }, ...entry })),
 };

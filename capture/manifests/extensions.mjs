@@ -19,6 +19,8 @@
 // Selectors are classes, never data-test-* attributes: the published console is a production
 // build, and those are stripped from it.
 
+import { createHash } from 'node:crypto';
+
 const GRID = '.card-grid-container';
 const DIALOG = '.modal-dialog, .modal-content, .ember-modal-dialog, [role="dialog"]:not(.next-content-overlay)';
 
@@ -39,13 +41,24 @@ const LIBRARY_ROW = '.rb-lib-list .rb-lib-row, .rb-page .rb-table .rb-lib-row';
  * count of these is what separates a working catalogue from a full page of "Not connected".
  */
 const ACTION = '.rb-install-btn.is-primary';
-// From registry-bridge in Fleetbase v0.10.0 the page is a card with a detail head.
-const EXTENSION_PAGE = '.rb-extension-page .rb-extension-head, .rb-extension-page-card .rb-detail-head';
-/** The page's own Get, Buy or Update button. */
-const PAGE_ACTION = `.rb-extension-actions ${ACTION}, .rb-detail-actions ${ACTION}`;
+const EXTENSION_PAGE = '.rb-extension-page .rb-extension-head';
+// From Fleetbase v0.10.0 a card opens the extension in a sheet over the page it is on.
+const EXTENSION_SHEET = '.rb-extension-sheet .rb-detail-head';
+/** The extension's own Get, Buy or Update button. */
+const PAGE_ACTION = `.rb-extension-actions ${ACTION}, .rb-extension-sheet .rb-detail-actions ${ACTION}`;
 
-/** One extension's page, by slug: the catalogue's slugs are fixed, so no id has to be resolved. */
-const extensionPage = (id, file, slug, extra = {}) => ({ id, file, url: `/extensions/extension/${slug}`, waitFor: EXTENSION_PAGE, extraSettleMs: 1500, ...extra });
+/** The id the stand-in registry gives an extension (publicId in docker/registry/server.mjs). */
+export const extensionId = (slug) => `ext_${createHash('sha1').update(`showcase:extension:${slug}`).digest('hex').slice(0, 10)}`;
+
+/**
+ * One extension, by slug: the catalogue's slugs are fixed, so no id has to be resolved. A page of
+ * its own in the classic shell; the sheet over Discover in the window UI, as a click on its card (the store
+ * opens it from `extension_id`, as it does after a reload).
+ */
+const extensionPage = (id, file, slug, extra = {}) => [
+    { id: `${id}-page`, file, shell: 'classic', url: `/extensions/extension/${slug}`, waitFor: EXTENSION_PAGE, extraSettleMs: 1500, ...extra },
+    { id, file, shell: 'canvas', url: `/extensions?extension_id=${extensionId(slug)}`, waitFor: EXTENSION_SHEET, extraSettleMs: 2000, ...extra },
+];
 
 /** Stop when the page does not say `text`: the screenshot would show a different state than its name. */
 const expectText = (text) => async (page) => {
@@ -62,6 +75,7 @@ const STORE = [
         // afterwards or every later screen would be a list too.
         id: 'category',
         file: 'extensions-category-list',
+        over: '/extensions',
         url: '/extensions/telematics',
         waitFor: '.rb-category-head',
         interact: async (page) => {
@@ -88,14 +102,13 @@ const STORE = [
     // Its newest release needs a newer Fleetbase than any release this stack can run, so the
     // page explains why it cannot be installed yet.
     extensionPage('extension-blocked', 'extensions-extension-details-blocked', 'cold-chain-monitor', { interact: expectText("Can't install yet") }),
-    {
-        // The What's new tab of an extension with an update waiting: release notes and versions.
-        ...extensionPage('extension-whats-new', 'extensions-extension-whats-new', 'lalamove'),
+    // The What's new tab of an extension with an update waiting: release notes and versions.
+    extensionPage('extension-whats-new', 'extensions-extension-whats-new', 'lalamove', {
         interact: async (page) => {
             await page.locator('.rb-tab, .rb-detail-tab', { hasText: /what.s new/i }).first().click();
         },
         waitForAfterInteract: '.rb-version-list',
-    },
+    }),
 
     { id: 'installed-list', file: 'extensions-installed-list', url: '/extensions/installed', waitFor: LIBRARY, expectRows: { selector: LIBRARY_ROW, min: 5 }, extraSettleMs: 2000 },
     {
@@ -121,7 +134,9 @@ const STORE = [
     },
     { id: 'updates', file: 'extensions-updates-list', url: '/extensions/updates', waitFor: '.rb-update-card, .rb-update-row', expectRows: { selector: '.rb-update-card, .rb-update-row', min: 2 }, extraSettleMs: 2000 },
     { id: 'purchased', file: 'extensions-purchased-list', url: '/extensions/purchased', waitFor: LIBRARY, expectRows: { selector: LIBRARY_ROW, min: 2 }, extraSettleMs: 2000 },
-].map(from030);
+]
+    .flat()
+    .map(from030);
 
 // ── Before 0.3.0 ─────────────────────────────────────────────────────────────────────────
 //
