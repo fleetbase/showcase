@@ -4,7 +4,7 @@
 
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { applyInitScripts, contextOptions, ensureFreezeCss, ensureTheme, installRoutes, waitForBoot, waitForQuiescence } from './determinism.mjs';
+import { FROZEN_TIME, applyInitScripts, contextOptions, ensureFreezeCss, ensureTheme, installRoutes, waitForBoot, waitForQuiescence } from './determinism.mjs';
 import { domHash } from './domhash.mjs';
 import { pngToWebp } from './encode.mjs';
 import { baseWorkspaces } from './workspace.mjs';
@@ -199,6 +199,10 @@ export async function captureAll({ browser, manifest, ids, baseUrl, apiHost, tok
                         page = await anonymousPage();
                     }
                     if (entry.viewport) await page.setViewportSize(entry.viewport);
+                    // The page's clock starts at FROZEN_TIME and runs on, and one page serves every
+                    // entry: minutes into a run a "now" line stood at 08:03, later the slower the
+                    // machine. Each screen starts at the same instant instead.
+                    await page.clock.setSystemTime(FROZEN_TIME);
                     await page.goto(`${baseUrl}${url}`, { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT });
                     await waitForBoot(page);
                     if (await ensureFreezeCss(page)) log(`  freeze stylesheet was missing on ${url}; injected late`);

@@ -59,12 +59,17 @@ x-api-env: &api-env
   # not carry is then "Not available", and nothing in catalog.json is in the image, so every
   # Get, Buy and "Can't install yet" on the Extensions screens became "Not available". No
   # capture installs anything, so nothing here needs an install to be only a record.
-  OSRM_HOST: https://router.project-osrm.org
-  # Order ETAs: by default Fleet-Ops tries Google Routes (no key here), then the public OSRM
-  # demo server, then its own calculation, and badges anything not from the first as
-  # "Fallback ETA". Which one answered varied run to run (OSRM refuses some requests under
-  # load; results are cached), so the live map's badges flipped between "Fallback ETA" and
-  # "Low ETA Confidence" — 0.3% of the pixels, enough to republish. Use the calculation alone.
+  # The `routing` service below, an OSRM stand-in answering from recorded roads. Fleet-Ops
+  # draws the tracking page's and the day routes' lines from the server, and never sends that
+  # traffic to the public OSRM demo server; with no engine of its own it has no road to draw and
+  # joins the stops with straight lines. Under this name because Fleet-Ops' Routing settings
+  # print the address.
+  OSRM_HOST: http://osrm.example.com
+  # Order ETAs. Before v0.10.0 (Fleet-Ops 0.8.0) the chain was Google Routes (no key here), the
+  # public OSRM demo server, then Fleet-Ops' own calculation; which one answered varied run to
+  # run, so the live map's badges flipped between "Fallback ETA" and "Low ETA Confidence". These
+  # pin older releases to the calculation. From 0.8.0 the organization's routing engine comes
+  # first whatever these say (FleetOpsSeeder chooses OSRM), and the stand-in always answers alike.
   TRACKING_PROVIDER: calculated
   TRACKING_PROVIDER_FALLBACKS: calculated
   # Optional. With a key here, Fleet-Ops can switch its live map to Google Maps: the console
@@ -179,6 +184,29 @@ services:
       - ./seeders/Extensions:/srv/data:ro
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ── The routing stand-in ─────────────────────────────────────────────────────────────
+  # An OSRM server for the seeded coordinates only, answering from recorded real routes. See
+  # docker/routing/server.mjs. Only the API reaches it; the console asks the public server from
+  # the browser, which the capture answers from its own cache.
+  routing:
+    image: node:22-alpine
+    restart: unless-stopped
+    command: ["node", "/srv/routing/server.mjs"]
+    environment:
+      ROUTES: /srv/data/routes.json
+      PORT: 80
+    networks:
+      default:
+        aliases: [osrm.example.com]
+    volumes:
+      - ./docker/routing:/srv/routing:ro
+      - ./seeders/FleetOps/data:/srv/data:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/health"]
       interval: 5s
       timeout: 5s
       retries: 10

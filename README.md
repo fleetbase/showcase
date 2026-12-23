@@ -199,7 +199,8 @@ CI never does this: the workflow always boots published release tags.
 | `docker/caddy/Caddyfile` | The single-origin proxy and its ordered path map. |
 | `docker/api/` | The API's capture-time clock: `clock.php`, prepended by `showcase-clock.ini`. See surprise 6. |
 | `docker/registry/server.mjs` | A stand-in for the Registry Service, which the Extensions screens read from. See [Extensions](#extensions). |
-| `scripts/` | `up` → `provision` → `seed` → `capture`, plus `assert-routes` and `freeze-timestamps`. |
+| `docker/routing/server.mjs` | A stand-in for an OSRM server, answering the API from recorded road routes. See [Road routes](#road-routes). |
+| `scripts/` | `up` → `provision` → `seed` → `capture`, plus `assert-routes`, `freeze-timestamps` and `record-routes`. |
 | `scripts/mobile/` | The mobile app captures: tunnel, fixtures, app `.env`, build and Maestro run, for Storefront, (`passenger-*`) Passenger, whose driver actor is `passenger-driver.py`, and (`navigator-*`) Navigator. |
 | `seeders/` | The demo data, bind-mounted into the API container as `Database\Seeders\Showcase\`. |
 | `capture/` | The Playwright capture package, its manifests (one per console area), the compare and the galleries. |
@@ -224,6 +225,32 @@ its rows `fleetops-testing` and be purged by Fleet-Ops' own seeder.
 There is no Faker: the published API image is installed `--no-dev`, and fixed values are what
 determinism wants anyway. The people and companies in the seed data are fictional; the
 places are real Singapore locations.
+
+## Road routes
+
+Fleet-Ops gets route lines from a routing engine, and none works without a key or a server of
+your own: a new organization is on Fleetbase's hosted Valhalla, which refuses a request without
+a key, and the API will not send its traffic to the public OSRM demo server. Without an engine
+the order details draw no route, and the tracking page joins the stops with straight lines.
+
+So the seeded organization uses OSRM, and the `routing` service answers for one:
+
+| Piece | What it does |
+| --- | --- |
+| `seeders/FleetOps/data/routes.json` | One OSRM answer per leg between seeded coordinates, fetched once (© OpenStreetMap contributors, ODbL). |
+| `docker/routing/server.mjs` | The API's `OSRM_HOST` (`osrm.example.com` in the stack, the name the Routing settings print). Serves routes and tables from that file, never from the network. |
+| `seeders/FleetOps/Concerns/DrivesRecordedRoads.php` | Lets the seeders put drivers on those roads and plan the day with their durations. |
+| `capture/src/tiles.mjs` | Answers the browser's own OSRM requests from the capture's cache. |
+
+One leg missing is enough to turn every line straight: Fleet-Ops stops asking an engine that
+failed for two minutes. After changing seeded coordinates or adding stops, reseed (it warns
+about missing legs), then:
+
+```bash
+./scripts/record-routes.sh
+```
+
+with no arguments it records what the stand-in was asked for and lacked.
 
 ## Extensions
 

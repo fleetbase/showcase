@@ -121,6 +121,12 @@ try {
         }
     }
 
+    // Every Orchestrator run is kept for its Plans list, one more per capture of that screen.
+    // Nothing seeds one.
+    if (\Illuminate\Support\Facades\Schema::hasTable('orchestration_runs')) {
+        $runtime += \Illuminate\Support\Facades\DB::table('orchestration_runs')->where('company_uuid', $company->uuid)->delete();
+    }
+
     $companies = \Illuminate\Support\Facades\DB::table('companies')
         ->where('uuid', $company->uuid)
         ->update(['created_at' => $frozen, 'updated_at' => $frozen]);

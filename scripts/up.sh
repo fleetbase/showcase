@@ -92,7 +92,7 @@ fi
 # Docker Hub serves.
 if [[ -n "${SKIP_PULL:-}" ]]; then
     echo "==> Using local images for ${RELEASE_TAG} (SKIP_PULL)"
-    docker compose pull --quiet --ignore-pull-failures proxy registry socket cache database
+    docker compose pull --quiet --ignore-pull-failures proxy registry routing socket cache database
 else
     echo "==> Pulling ${RELEASE_TAG}"
     docker compose pull --quiet

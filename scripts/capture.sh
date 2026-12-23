@@ -4,8 +4,8 @@
 #   SHOWCASE_PASSWORD='...' ./scripts/capture.sh iam
 #   SHOWCASE_PASSWORD='...' ./scripts/capture.sh            # every manifest
 #   CAPTURE_MODE=native SHOWCASE_PASSWORD='...' ./scripts/capture.sh iam   # fast local iteration
-#   CAPTURE_MODE=native CAPTURE_ONLY=order-config-activity-flow SHOWCASE_PASSWORD='...' ./scripts/capture.sh fleet-ops
-#                                                                            # just those entries
+#   CAPTURE_ONLY=scheduler,tracking-page SHOWCASE_PASSWORD='...' ./scripts/capture.sh fleet-ops
+#                                    # just those entries, into the area's existing output
 #
 # The ordering is the whole point of this wrapper:
 #
@@ -183,11 +183,12 @@ capture_area() {
 
     echo
     echo "==> Capturing ${area} (${provider})"
-    if [[ "$provider" == "leaflet" ]]; then
+    if [[ "$provider" == "leaflet" && -z "${CAPTURE_ONLY:-}" ]]; then
         # Clear the area's output first. Without this, a file from an entry that has since been
         # removed from the manifest survives in out/ and compare.mjs would happily stage it —
         # the pull request then updates a screenshot nothing captures any more. The Google pass
-        # writes into the same directory afterwards, so only the first pass clears it.
+        # writes into the same directory afterwards, so only the first pass clears it. A run of
+        # some entries (CAPTURE_ONLY) replaces theirs and keeps the rest.
         rm -rf "capture/out/${area}"
     fi
 
@@ -224,6 +225,7 @@ capture_area() {
         -e "MANIFEST=${manifest}" \
         -e "AREA=${area}" \
         -e "MAP_PROVIDER=${provider}" \
+        -e "ONLY=${CAPTURE_ONLY:-}" \
         "$IMAGE" \
         bash -c '
             set -euo pipefail
@@ -234,7 +236,7 @@ capture_area() {
                 npm ci --no-audit --no-fund >/dev/null
                 echo "$want" > node_modules/.lock-sha256
             fi
-            node bin/capture.mjs --manifest "$MANIFEST" --out "./out/$AREA" --map-provider "$MAP_PROVIDER"
+            node bin/capture.mjs --manifest "$MANIFEST" --out "./out/$AREA" --map-provider "$MAP_PROVIDER" ${ONLY:+--only "$ONLY"}
         '
 }
 

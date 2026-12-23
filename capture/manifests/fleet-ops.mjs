@@ -12,7 +12,7 @@
 // SELECTOR STATUS
 //
 // The table selectors (TABLE, TABLE_ROW) are CONFIRMED — observed on a running v0.7.57 stack.
-// The one-off selectors on the non-table entries (order-config, scheduler, orchestrator,
+// The one-off selectors on the non-table entries (order-config, scheduler,
 // map-settings, and the two detail pages) are still PROVISIONAL: they are written as tolerant
 // comma-separated lists ending in `main`, so they will match something rather than fail, which
 // means a wrong one produces a poorly-framed screenshot instead of an error. Confirm each with
@@ -30,11 +30,6 @@
 //                                wrong or the feature moved. The API does serve
 //                                /int/v1/fuel-reports and /int/v1/issues with 2 rows each,
 //                                so the fixtures exist; only the console path is unknown.
-//   fleet-ops-orchestrator-1     Captures non-deterministically: its `main` fallback selector
-//                                lets the capture land before the metrics load, and the file
-//                                swung between 56 KB and 158 KB across runs. Needs a real
-//                                waitFor on whatever it loads before it can be trusted — a
-//                                flaky entry means a noise pull request on some releases.
 //
 // `expectRows` is the load-bearing half of every list entry. A stale `waitFor` fails loudly; a
 // table that renders empty because the seeder did not populate that resource screenshots as a
@@ -58,6 +53,47 @@ const TABLE_ROW = '.next-table-wrapper tbody tr:not(.next-table-empty-state-row)
 // A Layout::Resource::Panel (detail/edit views) once it has slid open.
 // In the window UI (v0.10.0) the same panel is a sheet (.fb-sheet) beside its list's window.
 const PANEL = '.next-content-overlay.is-open .next-content-overlay-panel, .fb-sheet';
+
+/**
+ * Open a tab of the Scope panel (window UI). The ones that do not fit are in its overflow menu,
+ * and which those are depends on the panel's width.
+ */
+async function openScopeTab(page, label) {
+    const tab = page.locator('.fleetops-scope-tabs').getByRole('tab', { name: label });
+    await page.locator('.fleetops-scope-tabs').waitFor({ state: 'visible' });
+    if (await tab.first().isVisible().catch(() => false)) {
+        await tab.first().click();
+        return;
+    }
+    await page.locator('.fleetops-scope-tabs [aria-label="More tabs"]').click();
+    await page.locator('.tab-overflow-menu-item', { hasText: label }).first().click();
+}
+
+/**
+ * The Orchestrator's first three steps, up to pressing Run: tick the orders dated today
+ * (DispatchDaySeeder::POOL; the pool also lists every undated one), choose four drivers, and
+ * spread the work between them. The engine is the organization's: the built-in one, which needs
+ * no routing service.
+ */
+async function planTheDay(page) {
+    const rows = page.locator('[data-test-orch-order]');
+    const dated = rows.filter({ hasNotText: 'No date or time' });
+    await dated.first().waitFor({ state: 'visible' });
+    const count = await dated.count();
+    for (let i = 0; i < count; i++) await dated.nth(i).click();
+    await page.locator('[data-test-orch-next]').click();
+    await page.locator('[data-test-orch-tab="drivers"]').click();
+    for (const name of ['Amara Chen', 'Marcus Ong', 'Daniel Koh', 'Arjun Pillai']) {
+        await page.locator('[data-test-orch-driver]', { hasText: name }).first().click();
+    }
+    await page.locator('[data-test-orch-next]').click();
+    await page
+        .locator('.orch-switch-row', { hasText: /balance workload/i })
+        .locator('[role="checkbox"], [role="switch"], button, .ui-toggle, span')
+        .first()
+        .click();
+    await page.mouse.move(980, 700);
+}
 
 // A seeded service rate (NetworkSeeder::seedServiceRates), opened in its editor or details panel.
 const serviceRate = (name) => ({ resource: 'service-rates', query: name, match: { field: 'service_name', value: name } });
@@ -261,6 +297,24 @@ export default {
             extraSettleMs: 3000,
         },
         {
+            id: 'pickup-dropoff-order',
+            file: 'fleet-ops-order-details-pickup-dropoff',
+            // FLT-3007: one pickup, one drop-off, its driver on the way to the pickup.
+            //
+            // Not one that is past its pickup: Fleet-Ops 0.8.0 keeps a status per stop only for
+            // orders with waypoints, so the details of a two-stop order still read "0 of 2 stops
+            // done" and route the driver back to the pickup (TrackingContextBuilder::stops).
+            resolve: {
+                resource: 'orders',
+                query: 'FLT-3007',
+                match: { field: 'internal_id', value: 'FLT-3007' },
+            },
+            url: ({ publicId }) => `/fleet-ops/${publicId}`,
+            waitFor: PANEL,
+            map: { settleTiles: true },
+            extraSettleMs: 3000,
+        },
+        {
             id: 'orders-table-list',
             file: 'fleet-ops-orders-list',
             // operations has path '/' and orders has path '/' inside it, so the orders index
@@ -292,8 +346,9 @@ export default {
             file: 'fleet-ops-order-config-activity-flow',
             url: '/fleet-ops/order-config',
             waitFor: 'main',
-            // Select the seeded Last-Mile Delivery config, then open its Activity Flow tab —
-            // the node graph of the ten-step flow OrderConfigSeeder defines.
+            // Select the seeded Cold-Chain Delivery config, then open its Activity Flow tab: the
+            // node graph OrderConfigSeeder::coldChainFlow defines, which branches at the pickup,
+            // the temperature check and the drop-off.
             //
             // Selectors from the engine template (addon/templates/operations/order-config.hbs):
             // the picker is a DropdownButton with class .order-config-select-button whose
@@ -304,32 +359,33 @@ export default {
             interact: async (page) => {
                 if (await inCanvas(page)) {
                     // The window UI's order config page: configs listed on the left, tabs on top.
-                    await page.locator('.fleetops-oc-item', { hasText: 'Last-Mile Delivery' }).first().click();
+                    await page.locator('.fleetops-oc-item', { hasText: 'Cold-Chain Delivery' }).first().click();
                     await page.locator('.fleetops-oc-tab', { hasText: 'Activity Flow' }).first().click();
                 } else {
                     await page.locator('.order-config-select-button').first().click();
-                    await page.locator('a.next-dd-item', { hasText: 'Last-Mile Delivery' }).first().click();
+                    await page.locator('a.next-dd-item', { hasText: 'Cold-Chain Delivery' }).first().click();
                     await page
                         .locator('.fleetops-pill-tabs .ui-tab', { hasText: /activity flow/i })
                         .first()
                         .click();
                 }
-                // Fleet-Ops v0.7 rebuilt the editor (order-config-manager/activity-flow): it fits
-                // the whole flow to the screen when it renders, and its controls are in
-                // .oc-flow-zoom — in, out, fit. The v0.6 editor opened at scale 1 under
-                // .activity-flow-zoom-controls and needed three zoom-outs; waiting on that class
-                // timed out on every run from v0.8.0. Press Fit once the controls are up, so the
-                // frame doesn't depend on when the automatic fit ran against the pane's size.
-                const fit = page.locator('.oc-flow-zoom button').nth(2);
-                await fit.waitFor({ state: 'visible' });
-                // Fit does nothing until the steps are drawn (an empty graph has no box), and
-                // the controls appear before them: one run in two pressed it too early and kept
-                // the flow at scale 1. Wait for all ten steps and the layout to rest first.
-                await page.waitForFunction(() => document.querySelectorAll('.joint-element').length >= 10, null, { timeout: 20000 });
+                // Fleet-Ops v0.7 rebuilt the editor (order-config-manager/activity-flow); its
+                // controls are in .oc-flow-zoom — in, out, fit. It lays the steps out left to
+                // right at full size. Fitting all of them makes each too small to read, so go
+                // one step out and scroll along to where the flow branches, as a user would.
+                const steps = page.locator('.joint-element');
+                await page.waitForFunction(() => document.querySelectorAll('.joint-element').length >= 13, null, { timeout: 20000 });
                 await page.waitForTimeout(800);
-                await fit.click();
-                await page.waitForTimeout(400);
-                await fit.click();
+                await page.locator('.oc-flow-zoom button').nth(1).click();
+                const first = steps.filter({ hasText: 'Arrived at Pickup' }).first();
+                await first.waitFor({ state: 'visible' });
+                await page.evaluate(() => {
+                    const pane = document.querySelector('.activity-flow-graph-container');
+                    const step = [...pane.querySelectorAll('.joint-element')].find((el) => el.textContent.includes('Arrived at Pickup'));
+                    pane.scrollLeft += step.getBoundingClientRect().left - pane.getBoundingClientRect().left - 16;
+                });
+                // The pointer rests on the zoom button otherwise, drawn pressed.
+                await page.mouse.move(700, 790);
             },
             waitForAfterInteract: '.fleetops-pill-tabs .ui-tab.active, .fleetops-oc .oc-flow-zoom',
             extraSettleMs: 2500,
@@ -421,7 +477,72 @@ export default {
             // `map: { settleTiles: true }` and hung for the full 45s timeout waiting on tiles
             // that never existed.
             waitFor: '.scheduler-container, main',
+            // The capture day's orders on their drivers' rows (DispatchDaySeeder); without them
+            // this is a grid of empty lanes.
+            expectRows: { selector: '.ec-event, .fc-event', min: 10 },
             extraSettleMs: 750,
+        },
+        {
+            // The day's routes: every driver's stops in order, on the roads between them.
+            id: 'routes',
+            file: 'fleet-ops-routes',
+            shell: 'canvas',
+            url: '/fleet-ops/routes',
+            waitFor: '.fleetops-routes-card',
+            expectRows: { selector: '.fleetops-routes-card', min: 12 },
+            map: { settleTiles: true },
+            extraSettleMs: 3000,
+        },
+        {
+            // The same day under the live map: Scope's Routes tab as lanes, every route under
+            // way along the clock with its stops and how late it runs.
+            id: 'routes-scope',
+            file: 'fleet-ops-routes-scope',
+            shell: 'canvas',
+            url: '/fleet-ops',
+            waitFor: '.leaflet-container',
+            interact: async (page) => {
+                await mapControl(page, 'Scope').click();
+                await openScopeTab(page, 'Routes');
+                await page.locator('[data-test-route-view="lanes"]').click();
+                await page.mouse.move(980, 200);
+            },
+            waitForAfterInteract: '[data-test-route-lane]',
+            // The seven under way: its filter starts on Active.
+            expectRows: { selector: '[data-test-route-lane]', min: 7 },
+            map: { settleTiles: true },
+            extraSettleMs: 2500,
+        },
+        {
+            // Orchestrator, step 3: the day's ten open orders, four drivers and the run's rules.
+            id: 'orchestrator-workbench',
+            file: 'fleet-ops-orchestrator-workbench',
+            shell: 'canvas',
+            url: '/fleet-ops/orchestrator',
+            waitFor: '[data-test-orch-order]',
+            interact: planTheDay,
+            waitForAfterInteract: '[data-test-orch-run]',
+            map: { settleTiles: true },
+            extraSettleMs: 3000,
+        },
+        {
+            // Orchestrator, step 4: the plan the built-in engine proposes for them. Nothing is
+            // committed; the run itself is recorded, and scripts/freeze-timestamps.php drops it.
+            id: 'orchestrator-run',
+            file: 'fleet-ops-orchestrator-run',
+            shell: 'canvas',
+            url: '/fleet-ops/orchestrator',
+            waitFor: '[data-test-orch-order]',
+            interact: async (page) => {
+                await planTheDay(page);
+                await page.locator('[data-test-orch-run]').click();
+                await page.locator('[data-test-orch-route]').first().waitFor({ state: 'visible', timeout: 45000 });
+                await page.mouse.move(700, 740);
+            },
+            waitForAfterInteract: '[data-test-orch-review]',
+            expectRows: { selector: '[data-test-orch-route]', min: 4 },
+            map: { settleTiles: true },
+            extraSettleMs: 4000,
         },
 
         // ── Management ──────────────────────────────────────────────────────────────────

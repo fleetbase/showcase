@@ -209,23 +209,33 @@ async function main() {
         log(tileCache.summary());
     }
 
-    // The Google pass appends to the Leaflet pass's captures.json rather than replacing it, so
-    // compare.mjs sees one list per area.
-    let previous = [];
-    if (mapProvider === 'google') {
-        try {
-            previous = JSON.parse(await readFile(path.join(outDir, 'captures.json'), 'utf8')).captured ?? [];
-        } catch {
-            previous = [];
-        }
-    }
-    await writeFile(path.join(outDir, 'captures.json'), `${JSON.stringify({ area: manifest.area, defaultTheme: manifest.defaultTheme, captured: [...previous, ...captured] }, null, 2)}\n`);
-    await writeFile(path.join(outDir, 'resolved-ids.json'), `${JSON.stringify(ids, null, 2)}\n`);
-
     const failedIds = [...new Set([...Object.keys(resolveFailures), ...failures.map((f) => f.id)])];
+    const sidecar = (name) => path.join(outDir, name);
+    const readPrevious = async (name, fallback) => {
+        try {
+            return JSON.parse(await readFile(sidecar(name), 'utf8'));
+        } catch {
+            return fallback;
+        }
+    };
 
+    // The Google pass, and a run of --only some entries, add to what the area already has
+    // rather than replacing it, so compare.mjs and the gallery still see the whole area. An
+    // entry captured again takes the place of its earlier files and failures.
+    const merging = mapProvider === 'google' || Boolean(values.only);
+    const files = new Set(captured.map((c) => c.file));
+    const ran = new Set([...entries.map((entry) => entry.id), ...failedIds]);
+    const previousCaptured = merging ? ((await readPrevious('captures.json', {})).captured ?? []).filter((c) => !files.has(c.file)) : [];
+    const previousIds = values.only ? await readPrevious('resolved-ids.json', {}) : {};
+    const previousFailures = values.only ? (await readPrevious('failures.json', [])).filter((f) => !ran.has(f.id)) : [];
+
+    await writeFile(sidecar('captures.json'), `${JSON.stringify({ area: manifest.area, defaultTheme: manifest.defaultTheme, captured: [...previousCaptured, ...captured] }, null, 2)}\n`);
+    await writeFile(sidecar('resolved-ids.json'), `${JSON.stringify({ ...previousIds, ...ids }, null, 2)}\n`);
     // The workflow reads this to say in the pull request which screens are missing from it.
-    await writeFile(path.join(outDir, 'failures.json'), `${JSON.stringify([...Object.entries(resolveFailures).map(([id, message]) => ({ id, message })), ...failures], null, 2)}\n`);
+    await writeFile(
+        sidecar('failures.json'),
+        `${JSON.stringify([...previousFailures, ...Object.entries(resolveFailures).map(([id, message]) => ({ id, message })), ...failures], null, 2)}\n`
+    );
 
     console.log(
         `\n${failedIds.length ? '✖' : '✔'} wrote ${captured.length} file(s) to ${outDir}${failedIds.length ? `; ${failedIds.length} entr${failedIds.length === 1 ? 'y' : 'ies'} failed` : ''}`

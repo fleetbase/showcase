@@ -218,7 +218,7 @@ class FleetSeeder extends Seeder
             'driver_ava'  => ['driver_ava_user', 'van_central', 'S1234567A', 1.2821, 103.8510, true, 'available', ['fragile']],
             'driver_ken'  => ['driver_ken_user', 'van_east', 'S1234567K', 1.3522, 103.9442, true, 'on_duty', ['cold_chain']],
             'driver_mira' => ['driver_mira_user', null, 'S1234567M', 1.3341, 103.7421, false, 'off_duty', []],
-            // Positions here are where each starts; OrdersSeeder::placeDriversOnRoutes moves the
+            // Positions here are where each starts; OrdersSeeder::placeOnRoad moves the
             // ones with an active order onto its route, heading for the next stop.
             'driver_wei'     => ['driver_wei_user', 'van_central_2', 'S2345671W', 1.2871, 103.8550, true, 'on_duty', []],
             'driver_nurul'   => ['driver_nurul_user', 'bike_rochor_2', 'S2345672N', 1.3042, 103.8528, true, 'on_duty', []],

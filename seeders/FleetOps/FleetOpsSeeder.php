@@ -38,6 +38,7 @@ class FleetOpsSeeder extends Seeder
         TrailerSeeder::class,
         OrderConfigSeeder::class,
         OrdersSeeder::class,
+        DispatchDaySeeder::class,
         ConnectivitySeeder::class,
         MaintenanceSeeder::class,
     ];
@@ -64,6 +65,7 @@ class FleetOpsSeeder extends Seeder
         if ($company) {
             $this->seedTrackingPage($company);
             $this->seedMapView($company);
+            $this->seedRouting($company);
             $trackingNumber = $this->trackingNumberFor($company, $this->seededModel(Order::class, 'lm_picked_up_1'));
         }
 
@@ -148,6 +150,30 @@ class FleetOpsSeeder extends Seeder
             'defaultMapLongitude' => 103.8350,
             'defaultMapZoom'      => 12,
         ]));
+    }
+
+    /**
+     * Routes drawn by OSRM. An organization that never chose an engine is on Fleetbase's hosted
+     * Valhalla, which needs a key this stack does not have: the console's request is refused, and
+     * Fleet-Ops 0.8.0 then draws an order's map with no line and no stops (MapManager's
+     * addRoutingControl). OSRM needs no key. From the browser it is the public server, answered
+     * from the capture's cache; from the API it is the `routing` service.
+     */
+    protected function seedRouting(Company $company): void
+    {
+        $resolver = '\\Fleetbase\\FleetOps\\Support\\Routing\\OsrmConnection';
+        if (!class_exists($resolver)) {
+            return;
+        }
+
+        \Fleetbase\Models\Setting::configure('company.' . $company->uuid . '.routing', [
+            'router'                      => 'osrm',
+            'display_engine'              => 'osrm',
+            'optimization_engine'         => 'vroom',
+            'routing_display_engine'      => 'osrm',
+            'routing_optimization_engine' => 'vroom',
+            'unit'                        => 'km',
+        ]);
     }
 
     /**
